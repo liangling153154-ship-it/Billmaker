@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sen's Xe máy trong ngày</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:wght@600;700&display=swap">
+<script src="sb.js"></script>
+<script src="animals.js"></script>
+<script src="shell.js" defer></script>
+<style>
+/* Tổng hợp xe máy theo ngày: xe cần giao, xe đang cho thuê, xe nhận lại.
+   Đọc từ hóa đơn (món thuê xe) và combo (mục Xe di chuyển). Tick "Đã giao" / "Đã nhận"
+   dùng chung bảng tasks với lich.html nên tick ở đâu cũng thấy ở trang kia. */
+:root{--bg:#f6efe8;--paper:#fffdfa;--ink:#2b1d14;--muted:#6e5a4b;--line:#e6d6c6;--brown:#a9541f;--soft:#f3e2d3;
+  --green:#3f7d3a;--greenb:#e9f3e6;--orange:#c26a00;--orangeb:#fdf0e1;
+  --display:"Lora",Georgia,serif;--body:"Be Vietnam Pro",system-ui,sans-serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;background:var(--paper);border-bottom:1px solid var(--line);
+  padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
+.top a{color:var(--ink);text-decoration:none;font:600 13px var(--body);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.top h1{margin:0;font:700 19px var(--display);flex:1}
+.wrap{max-width:1100px;margin:0 auto;padding:12px max(14px,env(safe-area-inset-right)) 48px max(14px,env(safe-area-inset-left))}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.bar button,.bar input{border:1px solid var(--line);background:var(--paper);color:var(--ink);font:600 14px var(--body);border-radius:9px;min-height:40px;padding:0 12px;cursor:pointer}
+.bar input{cursor:text;font-weight:500}
+.day-title{font:700 18px var(--display);margin-left:auto}
+.err{color:#b3261e}
+.note{background:#fff4e5;border:1px solid #f0c98a;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:10px}
+
+.kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.kpi div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted)}
+.kpi b{display:block;font:700 26px/1.15 var(--body);color:var(--ink)}
+.kpi .k-out{background:var(--greenb);border-color:#cfe3cf}
+.kpi .k-back{background:var(--orangeb);border-color:#f1d9bd}
+
+h2{font:700 16px var(--display);margin:18px 0 8px}
+h2 small{font:500 12.5px var(--body);color:var(--muted);margin-left:6px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+
+/* bảng theo loại xe */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line)}
+th{font:600 12.5px var(--body);color:var(--muted);background:#f6ece2}
+td.n,th.n{text-align:center;width:16%}
+tr:last-child td{border-bottom:0}
+tfoot td{font-weight:700;background:#fbf4ec}
+.z{color:#c9b8a8}
+.pill{display:inline-block;min-width:28px;padding:2px 8px;border-radius:999px;font-weight:700}
+.p-out{background:var(--greenb);color:var(--green)}.p-back{background:var(--orangeb);color:var(--orange)}.p-use{background:#efe6dc;color:var(--ink)}
+
+/* danh sách khách */
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.who{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.who a{color:var(--ink);text-decoration:none;font-weight:700;display:flex;align-items:center;gap:7px}
+.who small{color:var(--muted);font-size:12.5px}
+.bk{font-weight:600}
+.bk b{color:var(--brown)}
+.empty{padding:14px;color:var(--muted);font-size:14px}
+.tk{flex:none;display:inline-flex;align-items:center;gap:6px;border:2px solid #c9b5a2;background:#fff;border-radius:9px;min-height:38px;padding:0 10px;
+  font:600 13px var(--body);color:var(--ink);cursor:pointer;white-space:nowrap}
+.tk.doing{background:#fff3dc;border-color:#e0a030}
+.tk.done{background:#3a8a3e;border-color:#3a8a3e;color:#fff}
+.tk:disabled{opacity:.4;cursor:not-allowed}
+
+/* 7 ngày tới */
+.week{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.week table{min-width:560px}
+.week th.d{text-align:center;white-space:nowrap}
+.week th.today{background:var(--brown);color:#fff}
+.week td.n{width:auto}
+.hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+@media (max-width:560px){.kpi b{font-size:22px}.row{flex-wrap:wrap}.tk{margin-left:auto}}
+</style>
+</head>
+<body>
+<header class="top"><a href="index.html">☰ Menu</a><h1>Xe máy trong ngày</h1></header>
+<main class="wrap">
+  <div class="bar">
+    <button type="button" id="prev" aria-label="Ngày trước">‹</button>
+    <button type="button" id="today">Hôm nay</button>
+    <button type="button" id="next" aria-label="Ngày sau">›</button>
+    <input type="date" id="pick" aria-label="Chọn ngày">
+    <span class="day-title" id="title"></span>
+  </div>
+  <div id="notice"></div>
+  <div class="kpi" id="kpi"></div>
+
+  <h2>Theo loại xe <small>cần chuẩn bị trong ngày</small></h2>
+  <div class="card" id="byModel"></div>
+
+  <h2>🟢 Giao xe hôm nay <small>khách bắt đầu thuê</small></h2>
+  <div class="card" id="listOut"></div>
+
+  <h2>🏍 Khách đang thuê <small>xe đang ở ngoài, chưa đến ngày trả</small></h2>
+  <div class="card" id="listUse"></div>
+
+  <h2>🟠 Nhận lại xe hôm nay <small>ngày thuê cuối</small></h2>
+  <div class="card" id="listBack"></div>
+
+  <h2>7 ngày tới <small>số xe đang cho thuê mỗi ngày</small></h2>
+  <div class="card week" id="week"></div>
+  <p class="hint">Cách tính: hóa đơn lấy ngày nhận phòng làm ngày giao xe; mỗi dòng thuê xe là 1 xe, số lượng là số ngày (nếu đơn vị ghi "xe" thì số lượng là số xe, thuê đến ngày trả phòng). Combo lấy theo mục "Xe di chuyển". Ô tô có lái không tính.</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const D=s=>new Date(s+'T00:00:00');
+const addD=(s,n)=>{const d=D(s);d.setDate(d.getDate()+n);return iso(d);};
+const isDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'');
+const DOW=['CN','T2','T3','T4','T5','T6','T7'];
+const dm=s=>{const[,m,d]=s.split('-');return d+'/'+m;};
+const TODAY=iso(new Date());
+const shortName=n=>{ const w=String(n||'').trim().split(/\s+/); return w.length>=3?w.slice(-2).join(' '):String(n||''); };
+
+const IS_BIKE=/wave|future|pg-?1|vision|air ?blade|\blead\b|winner|\bxr\b|xe máy|xe so|xe ga|motor|moto|scooter/i;
+const IS_CAR=/ô tô|o to|\bcar\b|4 chỗ|7 chỗ/i;
+// "Yamaha PG-1 phanh ABS" → "PG-1 ABS" · "Honda Wave Alpha" → "Wave Alpha"
+function model(n){
+  let s=String(n||'').replace(/^\s*(thuê|rent(al)?)\s+/i,'').replace(/^(honda|yamaha)\s+/i,'').trim();
+  s=s.replace(/\s*(phanh\s*)?\b(ABS|CBS)\b(\s*brakes?)?/i,' $2').replace(/\s+/g,' ').trim();
+  return s||'Xe máy';
+}
+
+let RENT=[];       // {key,who,cust,href,room,model,qty,from,to,refOut,refBack}
+let ST={};         // ref → status
+let TASKS_OK=true;
+let day=(()=>{ const h=location.hash.slice(1); return isDate(h)?h:TODAY; })();
+
+async function load(){
+  const [bills,invs,combos,custs]=await Promise.all([
+    sb('bills?select=kind,ref,state&state=neq.cancelled&limit=2000'),
+    sb('invoices?select=id,room,checkin,checkout,guest,customer_id,created_at,data&deleted_at=is.null&cancelled_at=is.null&limit=2000'),
+    sb('combos?select=code,guest,customer_id,pax,data&deleted_at=is.null&cancelled_at=is.null&limit=2000'),
+    sb('customers?select=*&deleted_at=is.null&limit=2000')]);
+  let tasks=[];
+  try{ tasks=await sb('tasks?select=ref,status&ref=not.is.null&deleted_at=is.null&limit=5000'); }
+  catch(e){ TASKS_OK=false; console.warn('[tasks]',e); }
+  ST={}; tasks.forEach(t=>ST[t.ref]=t.status||'');
+
+  const live=new Set(bills.map(b=>b.kind+':'+b.ref));
+  const C={}; custs.forEach(c=>C[c.id]=c);
+  const out=[];
+  invs.forEach(i=>{
+    if(!live.has('invoice:'+i.id)) return;
+    const items=((i.data&&i.data.items)||[]).filter(it=>!it.bus&&IS_BIKE.test(it.n||'')&&!IS_CAR.test(it.n||''));
+    if(!items.length) return;
+    const from=isDate(i.checkin)?i.checkin:(i.data&&isDate(String(i.data.created_at||'').slice(0,10))?i.data.created_at.slice(0,10):String(i.created_at||'').slice(0,10));
+    if(!isDate(from)) return;
+    const cust=C[i.customer_id], who=(cust&&cust.name)||i.guest||'(chưa có tên)';
+    const lang=(i.data&&i.data.lang)==='en'?'en':'vi';
+    const href=i.customer_id?'khach.html#'+encodeURIComponent(i.customer_id):(lang==='en'?'en.html':'vi.html')+'?open='+encodeURIComponent(i.id);
+    items.forEach(it=>{
+      const q=Math.max(1,Math.round(Number(it.q)||1)), unit=String(it.u||'').toLowerCase();
+      const m=String(it.note||'').match(/(\d+)\s*xe/i);
+      let qty=1, days=q, to;
+      if(/xe|bike|chiếc/.test(unit)){ qty=q; to=isDate(i.checkout)&&i.checkout>from?addD(i.checkout,-1):from; }
+      else{ if(m) qty=Number(m[1])||1; days=/ngày|day/.test(unit)||!unit?q:1; to=addD(from,days-1); }
+      if(m&&/ngày|day/.test(unit)&&qty>1) to=addD(from,Math.max(1,Math.round(q/qty))-1);
+      out.push({key:'i:'+i.id,who,cust,href,room:i.room||'',model:model(it.n),qty,from,to,note:it.note||'',
+        refOut:`inv:${i.id}:bike:${it.n}`,refBack:`inv:${i.id}:bike-back:${it.n}`});
+    });
+  });
+  combos.forEach(c=>{
+    if(!live.has('combo:'+c.code)) return;
+    const b=(c.data||{}).bike; if(!b||!(Number(b.qty)>0)||!isDate(b.from)) return;
+    if(IS_CAR.test(b.type||'')) return;
+    const cust=C[c.customer_id], who=(cust&&cust.name)||c.guest||'(chưa có tên)';
+    out.push({key:'c:'+c.code,who,cust,href:c.customer_id?'khach.html#'+encodeURIComponent(c.customer_id):'combo.html?open='+encodeURIComponent(c.code),
+      room:'Combo '+c.code,model:model(b.type||'Wave Alpha'),qty:Number(b.qty),from:b.from,to:isDate(b.to)&&b.to>=b.from?b.to:b.from,note:'',
+      refOut:`combo:${c.code}:bike`,refBack:`combo:${c.code}:bike-back`});
+  });
+  RENT=out;
+}
+
+const st=ref=>ST[ref]||'';
+function tickBtn(ref,kind,r){
+  const s=st(ref), lbl=kind==='out'?(s==='done'?'✓ Đã giao':s==='doing'?'… Đang chuẩn bị':'Chưa giao'):(s==='done'?'✓ Đã nhận lại':s==='doing'?'… Đang nhận':'Chưa nhận');
+  return `<button type="button" class="tk ${s}" data-ref="${esc(ref)}" data-day="${kind==='out'?r.from:r.to}" data-title="${esc(r.who+' · '+(kind==='out'?'Giao ':'Nhận lại ')+r.qty+' xe '+r.model)}"
+    ${TASKS_OK?'':'disabled title="Cần chạy supabase/009_lich_cong_viec.sql"'}>${lbl}</button>`;
+}
+function rowHTML(r,kind){
+  const av=typeof avatarHtml==='function'?avatarHtml(r.cust||{id:r.key,name:r.who},24):'';
+  const span=r.from===r.to?dm(r.from):`${dm(r.from)} → ${dm(r.to)}`;
+  const nd=Math.round((D(r.to)-D(r.from))/864e5)+1;
+  const meta=[span+` (${nd} ngày)`,r.room&&!/^combo/i.test(r.room)?'Phòng '+r.room:r.room,r.note].filter(Boolean).join(' · ');
+  const btn=kind==='out'?tickBtn(r.refOut,'out',r):kind==='back'?tickBtn(r.refBack,'back',r):'';
+  return `<div class="row"><div class="who"><a href="${esc(r.href)}">${av}<span>${esc(shortName(r.who))}</span></a>
+    <span class="bk"><b>${r.qty} ×</b> ${esc(r.model)}</span><small>${esc(meta)}</small></div>${btn}</div>`;
+}
+const sumQ=a=>a.reduce((s,r)=>s+r.qty,0);
+
+function draw(){
+  location.replace('#'+day);
+  $('pick').value=day;
+  $('title').textContent=`${DOW[D(day).getDay()]} ${dm(day)}/${day.slice(0,4)}${day===TODAY?' · Hôm nay':''}`;
+  $('notice').innerHTML=TASKS_OK?'':'<div class="note">⚠ Chưa lưu được tick "Đã giao / Đã nhận". Cần chạy file <b>supabase/009_lich_cong_viec.sql</b> trên Supabase. Danh sách xe vẫn xem bình thường.</div>';
+  const outL=RENT.filter(r=>r.from===day), backL=RENT.filter(r=>r.to===day&&r.from<day),
+        useL=RENT.filter(r=>r.from<day&&r.to>day), active=RENT.filter(r=>r.from<=day&&day<=r.to);
+  // thuê và trả trong cùng 1 ngày: nằm ở mục giao, nút nhận lại hiện ở mục nhận
+  const sameDay=RENT.filter(r=>r.from===day&&r.to===day);
+  $('kpi').innerHTML=`<div class="k-out">Cần giao<b>${sumQ(outL)} xe</b></div><div>Đang cho thuê<b>${sumQ(active)} xe</b></div><div class="k-back">Nhận lại<b>${sumQ(backL.concat(sameDay))} xe</b></div>`;
+
+  const models=[...new Set(active.concat(backL).map(r=>r.model))].sort();
+  const cnt=(L,m)=>sumQ(L.filter(r=>r.model===m));
+  const cell=(n,c)=>n?`<span class="pill ${c}">${n}</span>`:'<span class="z">–</span>';
+  $('byModel').innerHTML=models.length?`<table><thead><tr><th>Loại xe</th><th class="n">Giao</th><th class="n">Đang thuê</th><th class="n">Nhận lại</th></tr></thead><tbody>`+
+    models.map(m=>`<tr><td><b>${esc(m)}</b></td><td class="n">${cell(cnt(outL,m),'p-out')}</td><td class="n">${cell(cnt(active,m),'p-use')}</td><td class="n">${cell(cnt(backL.concat(sameDay),m),'p-back')}</td></tr>`).join('')+
+    `</tbody><tfoot><tr><td>Tổng</td><td class="n">${sumQ(outL)}</td><td class="n">${sumQ(active)}</td><td class="n">${sumQ(backL.concat(sameDay))}</td></tr></tfoot></table>`
+    :'<div class="empty">Ngày này không có khách thuê xe.</div>';
+
+  const list=(L,k,empty)=>L.length?L.sort((a,b)=>a.model.localeCompare(b.model)).map(r=>rowHTML(r,k)).join(''):`<div class="empty">${empty}</div>`;
+  $('listOut').innerHTML=list(outL,'out','Không có xe cần giao.');
+  $('listUse').innerHTML=list(useL,'use','Không có khách đang thuê dở.');
+  $('listBack').innerHTML=list(backL.concat(sameDay),'back','Không có xe cần nhận lại.');
+
+  // 7 ngày tới, tính từ ngày đang xem
+  const days=[...Array(7)].map((_,k)=>addD(day,k));
+  const ms=[...new Set(RENT.filter(r=>r.to>=days[0]&&r.from<=days[6]).map(r=>r.model))].sort();
+  $('week').innerHTML=ms.length?`<table><thead><tr><th>Loại xe</th>${days.map(d=>`<th class="d n${d===TODAY?' today':''}">${DOW[D(d).getDay()]} ${dm(d)}</th>`).join('')}</tr></thead><tbody>`+
+    ms.map(m=>`<tr><td><b>${esc(m)}</b></td>${days.map(d=>{ const n=sumQ(RENT.filter(r=>r.model===m&&r.from<=d&&d<=r.to)); return `<td class="n">${n?`<span class="pill p-use">${n}</span>`:'<span class="z">–</span>'}</td>`; }).join('')}</tr>`).join('')+
+    `</tbody><tfoot><tr><td>Tổng</td>${days.map(d=>`<td class="n">${sumQ(RENT.filter(r=>r.from<=d&&d<=r.to))||'–'}</td>`).join('')}</tr></tfoot></table>`
+    :'<div class="empty">7 ngày tới chưa có xe nào được đặt.</div>';
+}
+
+// tick: chưa → đang → xong → chưa (dùng chung bảng tasks với Lịch công việc)
+const NEXT={'':'doing',doing:'done',done:''};
+async function cycle(btn){
+  const ref=btn.dataset.ref, cur=st(ref), nx=NEXT[cur]??'';
+  ST[ref]=nx; draw();
+  try{ await sb('tasks?on_conflict=branch,ref',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
+      body:{ref,status:nx,day:btn.dataset.day,room:'',title:btn.dataset.title||''}}); }
+  catch(e){ console.warn('[tick]',e); ST[ref]=cur; draw(); }
+}
+document.addEventListener('click',e=>{ const b=e.target.closest('.tk'); if(b&&!b.disabled) cycle(b); });
+$('prev').onclick=()=>{ day=addD(day,-1); draw(); };
+$('next').onclick=()=>{ day=addD(day,1); draw(); };
+$('today').onclick=()=>{ day=TODAY; draw(); };
+$('pick').onchange=e=>{ if(isDate(e.target.value)){ day=e.target.value; draw(); } };
+load().then(draw).catch(e=>{ $('byModel').innerHTML=`<p class="err" style="padding:12px">Lỗi tải dữ liệu: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>
