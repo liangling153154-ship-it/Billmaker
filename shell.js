@@ -37,7 +37,7 @@
     ['Tổng quan', [['index.html', 'Trang chủ', '#c9b8a8']]],
     ['Hóa đơn nhanh', [['vi.html', 'Phòng & vé xe', '#a9541f'], ['en.html', 'Invoice (English)', '#c9a84c', 'en']]],
     ['Quản lý', [['khach.html', 'Khách hàng', '#c9b8a8'], ['khach.html#follow', 'Cần theo dõi', '#c9b8a8'],
-      ['lich.html', 'Lịch công việc', '#c9b8a8'], ['lichsu.html', 'Lịch sử hóa đơn', '#c9b8a8'],
+      ['lich.html', 'Lịch công việc', '#c9b8a8'], ['xe.html', 'Xe máy trong ngày', '#c9b8a8'], ['lichsu.html', 'Lịch sử hóa đơn', '#c9b8a8'],
       ['https://sen-nghi-gio-production.up.railway.app/manager/', 'Lịch phòng ↗', '#5b8c5a']]]
   ];
   function current() {

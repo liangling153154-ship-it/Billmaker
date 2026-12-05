@@ -270,6 +270,8 @@ async function load(){
       const q=Number(it.q)||0;
       add({...base,room,day:ci,type:k,what:k==='bike'?'Thuê '+it.n.replace(/^Honda |^Yamaha /i,''):k==='early'?'Check-in sớm':it.n,
         meta:[q?q+' '+(it.u||''):'',it.note||''].filter(Boolean).join(' · '),ref:`inv:${i.id}:${k}:${it.n}`});
+      // xe máy thuê theo ngày: thêm việc nhận lại xe vào ngày thuê cuối (khớp trang xe.html)
+      if(k==='bike'&&/ngày|day/i.test(it.u||'')&&q>1) add({...base,room,day:addD(ci,q-1),type:'bike',what:'Nhận lại '+it.n.replace(/^Honda |^Yamaha /i,''),meta:'Ngày thuê cuối',ref:`inv:${i.id}:bike-back:${it.n}`});
     });
     if(Number(b.remaining)>0&&Number(b.total)>0) add({...base,room,day:ci,type:'money',amt:b.remaining,what:`Còn thu ${money(b.remaining)}`,meta:''});
     note(i.customer_id,ci);
