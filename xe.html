@@ -74,6 +74,14 @@ tfoot td{font-weight:700;background:#fbf4ec}
 .week th.today{background:var(--brown);color:#fff}
 .week td.n{width:auto}
 .hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+.money{white-space:nowrap;text-align:right}
+th.money{text-align:right}
+.miss{color:#b3261e;font-weight:600}
+.debt-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.debt-bar input,.debt-bar button{border:1px solid var(--line);background:var(--paper);color:var(--ink);font:600 14px var(--body);border-radius:9px;min-height:40px;padding:0 12px}
+.debt-bar button{background:var(--brown);border-color:var(--brown);color:#fff;cursor:pointer}
+.debt-total{margin-left:auto;font:700 17px var(--body)}
+.debt-total small{font:500 12.5px var(--body);color:var(--muted);margin-right:6px}
 @media (max-width:560px){.kpi b{font-size:22px}.row{flex-wrap:wrap}.tk{margin-left:auto}}
 </style>
 </head>
@@ -104,6 +112,14 @@ tfoot td{font-weight:700;background:#fbf4ec}
 
   <h2>7 ngày tới <small>số xe đang cho thuê mỗi ngày</small></h2>
   <div class="card week" id="week"></div>
+  <h2>💰 Công nợ thuê xe theo tháng <small>số xe × số ngày × giá thuê xe</small></h2>
+  <div class="debt-bar">
+    <input type="month" id="month" aria-label="Chọn tháng">
+    <button type="button" id="export">⬇ Xuất file Excel</button>
+    <span class="debt-total" id="debtTotal"></span>
+  </div>
+  <div class="card week" id="debt"></div>
+  <p class="hint" id="costHint"></p>
   <p class="hint">Cách tính: hóa đơn lấy ngày nhận phòng làm ngày giao xe; mỗi dòng thuê xe là 1 xe, số lượng là số ngày (nếu đơn vị ghi "xe" thì số lượng là số xe, thuê đến ngày trả phòng). Combo lấy theo mục "Xe di chuyển". Ô tô có lái không tính.</p>
 </main>
 
@@ -127,6 +143,19 @@ function model(n){
   s=s.replace(/\s*(phanh\s*)?\b(ABS|CBS)\b(\s*brakes?)?/i,' $2').replace(/\s+/g,' ').trim();
   return s||'Xe máy';
 }
+
+// ── giá thuê xe (công nợ phải trả mỗi xe mỗi ngày) — sửa ở đây khi đổi giá ──
+const COST=[
+  ['Wave',            /wave/i,                 120000],
+  ['PG-1 phanh ABS',  /pg-?1.*\babs\b/i,      230000],
+  ['PG-1 phanh thường',/pg-?1/i,               180000],   // PG-1, PG-1 CBS
+  ['Future',          /future/i,               180000],
+  ['Air Blade',       /air ?blade|\bab\b/i,    200000],
+  ['Vision',          /vision/i,               140000],
+  ['Winner',          /winner/i,               170000],
+];
+const costOf=m=>{ const c=COST.find(([,re])=>re.test(m)); return c?c[2]:null; };
+const vnd=n=>Math.round(n||0).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'.')+'đ';
 
 let RENT=[];       // {key,who,cust,href,room,model,qty,from,to,refOut,refBack}
 let ST={};         // ref → status
@@ -210,9 +239,10 @@ function draw(){
   const models=[...new Set(active.concat(backL).map(r=>r.model))].sort();
   const cnt=(L,m)=>sumQ(L.filter(r=>r.model===m));
   const cell=(n,c)=>n?`<span class="pill ${c}">${n}</span>`:'<span class="z">–</span>';
-  $('byModel').innerHTML=models.length?`<table><thead><tr><th>Loại xe</th><th class="n">Giao</th><th class="n">Đang thuê</th><th class="n">Nhận lại</th></tr></thead><tbody>`+
-    models.map(m=>`<tr><td><b>${esc(m)}</b></td><td class="n">${cell(cnt(outL,m),'p-out')}</td><td class="n">${cell(cnt(active,m),'p-use')}</td><td class="n">${cell(cnt(backL.concat(sameDay),m),'p-back')}</td></tr>`).join('')+
-    `</tbody><tfoot><tr><td>Tổng</td><td class="n">${sumQ(outL)}</td><td class="n">${sumQ(active)}</td><td class="n">${sumQ(backL.concat(sameDay))}</td></tr></tfoot></table>`
+  $('byModel').innerHTML=models.length?`<table><thead><tr><th>Loại xe</th><th class="n">Giao</th><th class="n">Đang thuê</th><th class="n">Nhận lại</th><th class="money">Tiền xe hôm nay</th></tr></thead><tbody>`+
+    models.map(m=>{ const c=costOf(m), n=cnt(active,m);
+      return `<tr><td><b>${esc(m)}</b></td><td class="n">${cell(cnt(outL,m),'p-out')}</td><td class="n">${cell(n,'p-use')}</td><td class="n">${cell(cnt(backL.concat(sameDay),m),'p-back')}</td><td class="money">${c===null?'<span class="miss">chưa có giá</span>':n?vnd(n*c):'<span class="z">–</span>'}</td></tr>`; }).join('')+
+    `</tbody><tfoot><tr><td>Tổng</td><td class="n">${sumQ(outL)}</td><td class="n">${sumQ(active)}</td><td class="n">${sumQ(backL.concat(sameDay))}</td><td class="money">${vnd(active.reduce((s,r)=>s+r.qty*(costOf(r.model)||0),0))}</td></tr></tfoot></table>`
     :'<div class="empty">Ngày này không có khách thuê xe.</div>';
 
   const list=(L,k,empty)=>L.length?L.sort((a,b)=>a.model.localeCompare(b.model)).map(r=>rowHTML(r,k)).join(''):`<div class="empty">${empty}</div>`;
@@ -227,6 +257,49 @@ function draw(){
     ms.map(m=>`<tr><td><b>${esc(m)}</b></td>${days.map(d=>{ const n=sumQ(RENT.filter(r=>r.model===m&&r.from<=d&&d<=r.to)); return `<td class="n">${n?`<span class="pill p-use">${n}</span>`:'<span class="z">–</span>'}</td>`; }).join('')}</tr>`).join('')+
     `</tbody><tfoot><tr><td>Tổng</td>${days.map(d=>`<td class="n">${sumQ(RENT.filter(r=>r.from<=d&&d<=r.to))||'–'}</td>`).join('')}</tr></tfoot></table>`
     :'<div class="empty">7 ngày tới chưa có xe nào được đặt.</div>';
+  drawDebt();
+}
+
+// ── công nợ theo tháng: chỉ tính những ngày thuê nằm trong tháng ──
+let month=day.slice(0,7);
+function debtRows(){
+  const first=month+'-01', last=addD(addD(first,32).slice(0,7)+'-01',-1);
+  return RENT.filter(r=>r.to>=first&&r.from<=last).map(r=>{
+    const a=r.from>first?r.from:first, b=r.to<last?r.to:last;
+    const days=Math.round((D(b)-D(a))/864e5)+1, price=costOf(r.model);
+    return {...r,a,b,days,price,amount:price===null?0:r.qty*days*price};
+  }).sort((x,y)=>x.a<y.a?-1:x.a>y.a?1:x.who.localeCompare(y.who));
+}
+function drawDebt(){
+  $('month').value=month;
+  $('costHint').textContent='Giá thuê xe (công nợ mỗi xe / ngày): '+COST.map(([n,,p])=>n+' '+vnd(p)).join(' · ')+'. Xe chưa có giá (XR, Lead…) không cộng vào tổng.';
+  const rows=debtRows();
+  const by={}; rows.forEach(r=>{ const k=r.model; by[k]=by[k]||{m:k,xd:0,price:r.price,amount:0}; by[k].xd+=r.qty*r.days; by[k].amount+=r.amount; });
+  const L=Object.values(by).sort((a,b)=>a.m.localeCompare(b.m)), total=L.reduce((s,x)=>s+x.amount,0), miss=L.filter(x=>x.price===null);
+  $('debtTotal').innerHTML=`<small>Tổng tháng ${month.slice(5)}/${month.slice(0,4)}</small>${vnd(total)}`;
+  $('debt').innerHTML=L.length?`<table><thead><tr><th>Loại xe</th><th class="n">Số xe × ngày</th><th class="money">Giá / ngày</th><th class="money">Thành tiền</th></tr></thead><tbody>`+
+    L.map(x=>`<tr><td><b>${esc(x.m)}</b></td><td class="n">${x.xd}</td><td class="money">${x.price===null?'<span class="miss">chưa có giá</span>':vnd(x.price)}</td><td class="money">${x.price===null?'–':vnd(x.amount)}</td></tr>`).join('')+
+    `</tbody><tfoot><tr><td>Tổng</td><td class="n">${L.reduce((s,x)=>s+x.xd,0)}</td><td></td><td class="money">${vnd(total)}</td></tr></tfoot></table>`+
+    (miss.length?`<div class="empty miss">⚠ ${miss.map(x=>esc(x.m)).join(', ')} chưa có giá thuê, chưa cộng vào tổng.</div>`:'')
+    :'<div class="empty">Tháng này chưa có xe nào cho thuê.</div>';
+}
+// xuất file Excel: mỗi lượt thuê một dòng, cuối file tổng theo loại xe
+function exportDebt(){
+  const rows=debtRows(), q=v=>{ v=String(v??''); return /[",\n;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+  const fd=s=>s.split('-').reverse().join('/');
+  const out=[[`CÔNG NỢ THUÊ XE THÁNG ${month.slice(5)}/${month.slice(0,4)} — ${SEN_CS_INFO.name||"Sen's Homestay"}`],[],
+    ['Từ ngày','Đến ngày','Khách','Phòng / Combo','Loại xe','Số xe','Số ngày','Giá / ngày','Thành tiền','Ghi chú']];
+  rows.forEach(r=>out.push([fd(r.a),fd(r.b),r.who,r.room,r.model,r.qty,r.days,r.price??'',r.price===null?'':r.amount,
+    [r.price===null?'Chưa có giá':'',(r.a!==r.from||r.b!==r.to)?`Thuê ${fd(r.from)}–${fd(r.to)}, chỉ tính ngày trong tháng`:'',r.note].filter(Boolean).join('; ')]));
+  out.push([]); out.push(['TỔNG THEO LOẠI XE']); out.push(['Loại xe','Số xe × ngày','Giá / ngày','Thành tiền']);
+  const by={}; rows.forEach(r=>{ by[r.model]=by[r.model]||[r.model,0,r.price??'',0]; by[r.model][1]+=r.qty*r.days; by[r.model][3]+=r.amount; });
+  Object.values(by).sort((a,b)=>a[0].localeCompare(b[0])).forEach(x=>out.push(x));
+  out.push(['TỔNG CỘNG','','',rows.reduce((s,r)=>s+r.amount,0)]);
+  const csv='\ufeff'+out.map(r=>r.map(q).join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=`Cong_no_thue_xe_${month}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 
 // tick: chưa → đang → xong → chưa (dùng chung bảng tasks với Lịch công việc)
@@ -239,6 +312,8 @@ async function cycle(btn){
   catch(e){ console.warn('[tick]',e); ST[ref]=cur; draw(); }
 }
 document.addEventListener('click',e=>{ const b=e.target.closest('.tk'); if(b&&!b.disabled) cycle(b); });
+$('month').onchange=e=>{ if(/^\d{4}-\d{2}$/.test(e.target.value)){ month=e.target.value; drawDebt(); } };
+$('export').onclick=exportDebt;
 $('prev').onclick=()=>{ day=addD(day,-1); draw(); };
 $('next').onclick=()=>{ day=addD(day,1); draw(); };
 $('today').onclick=()=>{ day=TODAY; draw(); };
