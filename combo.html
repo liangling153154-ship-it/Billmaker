@@ -197,6 +197,13 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
     </fieldset>
 
     <fieldset>
+      <legend>Mục thêm</legend>
+      <div id="extras" style="display:contents"></div>
+      <button type="button" class="btn ghost" data-extra-add style="width:100%">＋ Thêm mục nữa</button>
+      <p class="hint">Để trống thì không hiện trên hóa đơn. Số tiền là tổng cả mục (không nhân số khách).</p>
+    </fieldset>
+
+    <fieldset>
       <legend>Thanh toán</legend>
       <div class="chips" id="modeChips">
         <button type="button" data-mode="pay">Thanh toán</button>
@@ -323,7 +330,7 @@ function blank(key='3n2d'){
     early:{on:true}, stays:P.stays.map(place=>({place})),
     bike:{type:BASE_BIKE, qty:2}, bikeUp:{rate:0}, shower:{on:true},
     x2:{time:'20:30', tk:'Cabin đơn', from:LISTS.STOPS[2], to:LISTS.STOPS[0], up:{rate:0, qty:0}},
-    price:P.price, deposit:0, mode:'pay', depPct:50, qr:'none', qrNote:'', qrNoteDirty:false, note:noteFor(P)};
+    extras:[], price:P.price, deposit:0, mode:'pay', depPct:50, qr:'none', qrNote:'', qrNoteDirty:false, note:noteFor(P)};
   chainDates(S); return S;
 }
 // night bus out on day 0, arrive day 1, one stay per night, night bus home the evening after the last night
@@ -345,7 +352,7 @@ let S=blank();
 const pkg=()=>PACKAGES[S.pkg]||PACKAGES['3n2d'];
 // deposit mode asks for depPct% of the total; pay mode subtracts what was already received
 const totals=()=>{
-  const t=S.price*Math.max(1,S.pax)+bikeUpTotal()+busUpAll();
+  const t=S.price*Math.max(1,S.pax)+bikeUpTotal()+busUpAll()+extraTotal();
   if(S.mode==='deposit'){ const c=Math.round(t*S.depPct/100); return {t, c, r:t-c, dep:true}; }
   return {t, c:S.deposit, r:t-S.deposit, dep:false};
 };
@@ -359,7 +366,17 @@ function buildControls(root=document){
     box.innerHTML=LISTS[box.dataset.list].map((v,i)=>`<button type="button" data-i="${i}">${esc(STOP_LBL[v]||v)}</button>`).join('');
   });
 }
+// free-form lines typed by staff; the form always offers at least one blank one
+function drawExtras(){
+  if(!Array.isArray(S.extras)||!S.extras.length) S.extras=[{title:'',detail:'',amount:0}];
+  $('extras').innerHTML=S.extras.map((x,i)=>`<label>Tên mục<input data-k="extras.${i}.title" placeholder="VD: Bữa tối BBQ"></label>
+      <label>Nội dung<input data-k="extras.${i}.detail" placeholder="VD: Tối ngày đầu tại homestay"></label>
+      <label>Số tiền (nếu có)<input data-k="extras.${i}.amount" data-money inputmode="numeric" placeholder="0"></label>
+      <p class="hint"><button type="button" class="link" data-extra-del="${i}">✕ Xóa mục này</button></p>`).join('');
+}
+const extraTotal=()=>(S.extras||[]).reduce((a,x)=>a+(Number(x.amount)||0),0);
 function drawStays(){
+  drawExtras();
   $('stays').innerHTML=S.stays.map((st,i)=>`<fieldset>
       <legend><span class="n"></span>Đêm ${i+1} – Lưu trú</legend>
       <div class="chips" data-pick="stays.${i}.place" data-list="STAYS"></div>
@@ -448,6 +465,8 @@ function steps(){
   out.push(['Vé xe Cao Bằng → Hà Nội', trip(S.x2)]);
   [['x1','chiều đi'],['x2','chiều về']].forEach(([k,l])=>{ const x=S[k];
     if(busUpTotal(x)>0) out.push([`Phụ phí nâng cấp xe khách (${l})`, `${esc(x.tk)} · ${x.up.qty} khách × ${money(x.up.rate)} = ${money(busUpTotal(x))}`]); });
+  (S.extras||[]).forEach(x=>{ if(!x.title&&!x.detail&&!x.amount) return;
+    out.push([esc(x.title)||'Dịch vụ thêm', [esc(x.detail), x.amount>0?money(x.amount):''].filter(Boolean).join(' · ')]); });
   return out;
 }
 function invoiceHTML(){
@@ -469,8 +488,8 @@ function invoiceHTML(){
     <ol>${steps().map((s,i)=>`<li><span class="i">${String(i+1).padStart(2,'0')}</span><div><h4>${s[0]}</h4><p>${s[1]}</p></div></li>`).join('')}</ol>
     ${T.dep
       ? `<div class="total"><span class="lbl">Cần cọc ${S.depPct}%</span><span class="amt">${money(T.c)}</span></div>
-    <div class="pay rows"><div><span>Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''})</span><b>${money(T.t)}</b></div><div><span>Còn lại</span><b>${money(T.r)}</b></div></div>`
-      : `<div class="total"><span class="lbl">Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''})</span><span class="amt">${money(T.t)}</span></div>
+    <div class="pay rows"><div><span>Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''}${extraTotal()>0?' + mục thêm':''})</span><b>${money(T.t)}</b></div><div><span>Còn lại</span><b>${money(T.r)}</b></div></div>`
+      : `<div class="total"><span class="lbl">Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''}${extraTotal()>0?' + mục thêm':''})</span><span class="amt">${money(T.t)}</span></div>
     <div class="pay"><div><span>Đã cọc: </span><b>${money(T.c)}</b></div><div><span>Còn lại: </span><b>${money(T.r)}</b></div></div>`}
     ${qr}
     ${S.note?`<p class="note">${esc(S.note)}</p>`:''}
@@ -574,6 +593,8 @@ function init(){
   f.addEventListener('input',onField); f.addEventListener('change',onField);
   f.addEventListener('focusout',e=>{ if(e.target.hasAttribute&&e.target.hasAttribute('data-money')) fillForm(); });
   f.addEventListener('click',e=>{
+    if(e.target.closest('[data-extra-add]')){ S.extras.push({title:'',detail:'',amount:0}); drawExtras(); fillForm(); changed(false); return; }
+    const del=e.target.closest('[data-extra-del]'); if(del){ S.extras.splice(Number(del.dataset.extraDel),1); drawExtras(); changed(true); return; }
     const pb=e.target.closest('[data-pkg]'); if(pb){ setPackage(pb.dataset.pkg); return; }
     const mb=e.target.closest('[data-mode]'); if(mb){ setMode(mb.dataset.mode); return; }
     const b=e.target.closest('.chips[data-pick] button'); if(!b) return;
