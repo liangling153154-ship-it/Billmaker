@@ -7,6 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/html2canvas-pro@1.6.7/dist/html2canvas-pro.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="sb.js"></script>
+<script src="billing.js"></script>
 <script src="shell.js" defer></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@300;400;500;600&display=swap');
@@ -601,6 +602,12 @@ input:focus, select:focus, textarea:focus { border-color: #a9541f; }
 <script>
 let items = [], idc = 0, curTab = 'form';
 
+// ── Chế độ xuất file (?open=<id>&export=1): connector MCP mở trang này để chụp hóa đơn.
+// Không lưu gì (không scheduleSync / syncNow, không đổi status, không đụng bản nháp trên máy),
+// và đặt window.__INVOICE_READY = true khi hóa đơn và ảnh QR đã vẽ xong (lỗi: window.__INVOICE_ERROR).
+// Form vẫn để nguyên: ẩn form làm html2canvas vẽ chữ khác đi, ảnh sẽ không còn giống hệt nút Tải PNG.
+const EXPORT_MODE = new URLSearchParams(location.search).get('export') === '1';
+
 let PRESET_GROUPS = [
   {
     label: '🛏 Phòng', key: 'room',
@@ -920,25 +927,22 @@ function applyPayload(p) {
 }
 
 function saveLocal() {
+  if (EXPORT_MODE) return;
   try { localStorage.setItem(LS_DRAFT, JSON.stringify(collectPayload())); } catch {}
   if (currentInvoiceId) localStorage.setItem(LS_INV_ID, currentInvoiceId);
 }
 
 function scheduleSync(status='draft') {
-  if (isApplying) return;
+  if (isApplying || EXPORT_MODE) return;
   saveLocal();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(()=>syncNow(status), 2000);
 }
 
-// payload → invoices row; the full payload rides in data so applyPayload can reopen it as is
-function invoiceRow(p) {
-  return {id:p.id, status:p.status, lang:p.lang, invoice_type:p.invoice_type||'full', guest:p.guest||'', phone:p.phone||'',
-    room:p.room||'', checkin:p.checkin||null, checkout:p.checkout||null,
-    subtotal:Math.round(p.subtotal||0), balance:Math.round(p.balance||0), created_at:p.created_at, data:p,
-    ...(p.customer_id?{customer_id:p.customer_id}:{})};
-}
+// payload → invoices row; the full payload rides in data so applyPayload can reopen it as is (billing.js)
+function invoiceRow(p) { return Billing.invoiceRow(p); }
 async function syncNow(status='draft') {
+  if (EXPORT_MODE) return;
   if (status==='final') sentStatus='final';
   if (!currentInvoiceId) currentInvoiceId = newInvoiceId();
   showSync('💾 Đang lưu...', 600);
@@ -1073,7 +1077,7 @@ async function backupAll() {
 // ── INIT ──
 function init() {
   buildPresets();
-  const draft = localStorage.getItem(LS_DRAFT);
+  const draft = EXPORT_MODE ? null : localStorage.getItem(LS_DRAFT);
   if (draft) {
     try { applyPayload(JSON.parse(draft)); }
     catch { items.push({id:++idc, n:'Phòng (OTA)', q:1, u:'phòng', p:0, disc:0, note:''}); drawForms(); render(); }
@@ -1217,8 +1221,9 @@ function upd(id,f,v) {
   if(el) el.textContent=fmtD(iSum(it));
   render();
 }
-function iRaw(it) { return (it.q??1)*(it.p||0); }
-function iSum(it) { return iRaw(it)*(1-(it.disc||0)/100); }
+// thành tiền một dòng: billing.js (dùng chung với connector MCP)
+function iRaw(it) { return Billing.iRaw(it); }
+function iSum(it) { return Billing.iSum(it); }
 
 function drawForms() {
   document.getElementById('items-con').innerHTML = items.map((it,idx)=>{
@@ -1283,16 +1288,12 @@ function fmtUSD(vnd){ return '~$'+(vnd/getRate()).toFixed(1); }
 // ── RENDER ──
 let qrNoteDirty = false;
 function defaultQRNote() {
-  const g=document.getElementById('f-guest').value.trim();
-  const r=document.getElementById('f-room').value.trim();
-  const t=document.getElementById('f-inv-type').value;
-  const prefix=t==='deposit'?'COC ':t==='bus'?(isDepositMode()?'COC VE XE ':'VE XE '):'';
-  const ci=document.getElementById('f-checkin').value;
-  const day=t==='deposit'&&ci?ci.split('-').reverse().join(' '):'';   // "20 10 2026": bank notes drop "/"
-  const tail=[t!=='bus'?r:'', day].filter(Boolean).join(' ');
-  // notes cap at 40 chars: shorten the name, never the room or date
-  const room=40-prefix.length-(tail?tail.length+1:0);
-  return `${prefix}${g.slice(0,Math.max(room,0)).trim()}${tail?' '+tail:''}`.replace(/s+/g,' ').trim() || 'Thanh toan';
+  return Billing.defaultQRNote({
+    guest: document.getElementById('f-guest').value,
+    room: document.getElementById('f-room').value,
+    invoice_type: document.getElementById('f-inv-type').value,
+    bus_mode: document.getElementById('f-bus-mode').value,
+    checkin: document.getElementById('f-checkin').value});
 }
 function syncQRNote() {
   const el=document.getElementById('f-qr-note'); if(!el) return;
@@ -1326,30 +1327,9 @@ function render() {
 }
 
 // ── VIETQR (NAPAS/EMVCo payload, built locally) ──
-function vqrTLV(id,v){ return id+String(v.length).padStart(2,'0')+v; }
-function vqrCRC(s){
-  let c=0xFFFF;
-  for(let i=0;i<s.length;i++){
-    c^=s.charCodeAt(i)<<8;
-    for(let j=0;j<8;j++) c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF;
-  }
-  return c.toString(16).toUpperCase().padStart(4,'0');
-}
-// same cleanup img.vietqr.io applied: no diacritics, letters/digits/spaces only, max 40 chars
-function vqrNote(s){
-  return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .replace(/đ/g,'d').replace(/Đ/g,'D').replace(/[^A-Za-z0-9 ]/g,'')
-    .replace(/\s+/g,' ').trim().slice(0,40).trim();
-}
-function vietqrPayload(bin,acc,amount,info){
-  const amt=Math.round(amount)>0?String(Math.round(amount)):'';
-  const note=vqrNote(info);
-  let s=vqrTLV('00','01')+vqrTLV('01',amt?'12':'11')
-    +vqrTLV('38',vqrTLV('00','A000000727')+vqrTLV('01',vqrTLV('00',bin)+vqrTLV('01',acc))+vqrTLV('02','QRIBFTTA'))
-    +vqrTLV('53','704')+(amt?vqrTLV('54',amt):'')+vqrTLV('58','VN')
-    +(note?vqrTLV('62',vqrTLV('08',note)):'')+'6304';
-  return s+vqrCRC(s);
-}
+// payload VietQR và nội dung chuyển khoản: billing.js
+function vqrNote(s){ return Billing.vqrNote(s); }
+function vietqrPayload(bin,acc,amount,info){ return Billing.vietqrPayload(bin,acc,amount,info); }
 const vqrCache={};
 function vietqrDataURL(payload){
   if(vqrCache[payload]) return vqrCache[payload];
@@ -1374,7 +1354,7 @@ function buildHTML(target, sub, dep, rem) {
   const isBus=invType==='bus';
   const isDeposit=isDepositMode();
   const phone=document.getElementById('f-phone').value;
-  const depAmt=isDeposit?Math.round(sub*depPct/100):0;
+  const depAmt=isDeposit?Billing.depositDue(sub,depPct):0;
   const depRem=isDeposit?sub-depAmt:0;
 
   const rows=items.map((it,idx)=>{
@@ -1459,16 +1439,11 @@ function buildHTML(target, sub, dep, rem) {
   </div>`:'';
 
   const qrChoice=document.getElementById('f-qr').value;
-  const BANKS={
-    personal: {bin:'970415', acc:'14862868', name:'TO THI PHUONG LINH', bank:'VietinBank', label:'Tài khoản Cá nhân'},
-    homestay: {bin:'970415', acc:'102885812778', name:'HDK SEN HOMESTAY', bank:'VietinBank', label:'Tài khoản Homestay'},
-    hung:     {bin:'970405', acc:'8314205207895', name:'TO VAN HUNG', bank:'Agribank', label:'Tài khoản Tô Văn Hùng'},
-    hoaan:    {bin:'970422', acc:'8868272878', name:'HKD KHACH SAN HOA AN', bank:'MB Bank', label:'Tài khoản HKD Khách sạn Hòa An'},
-  };
+  const BANKS=Billing.BANKS;   // tài khoản nhận tiền: billing.js
   let qrHtml='';
   if (qrChoice && qrChoice!=='none' && BANKS[qrChoice] && !onBus) {
     const b=BANKS[qrChoice];
-    const payAmt=isDeposit?depAmt:(rem>0?rem:sub);
+    const payAmt=Billing.qrAmount({invoice_type:invType, bus_mode:document.getElementById('f-bus-mode').value, subtotal:sub, deposit:dep, deposit_pct:depPct});
     const info=(document.getElementById('f-qr-note').value.trim())||defaultQRNote();
     // QR drawn locally: img.vietqr.io now serves an SVG that html2canvas cannot rasterize
     const qrSrc=vietqrDataURL(vietqrPayload(b.bin,b.acc,payAmt,info));
@@ -1564,15 +1539,21 @@ async function waitImages(root) {
   const imgs=root.querySelectorAll('img');
   await Promise.all([...imgs].map(img=>img.complete?Promise.resolve():new Promise(r=>{img.onload=img.onerror=r;})));
 }
+function exportFileName(){
+  return Billing.fileName({invoice_type:document.getElementById('f-inv-type').value, guest:document.getElementById('f-guest').value}, 'vi');
+}
+// cùng một lệnh html2canvas cho nút Tải PNG, Chia sẻ và connector MCP (?export=1) → ảnh giống hệt nhau
+async function invoiceCanvas() {
+  const src=document.getElementById('inv-export').firstElementChild;
+  await waitImages(src);
+  return html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+}
 async function downloadImage() {
   setLoad(true);
   try {
-    const src=document.getElementById('inv-export').firstElementChild;
-    await waitImages(src);
-    const canvas=await html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+    const canvas=await invoiceCanvas();
     const a=document.createElement('a');
-    const prefix=(x=>x==='deposit'?'hoadon-coc':x==='bus'?'hoadon-vexe':'hoadon')(document.getElementById('f-inv-type').value);
-    a.download=`${prefix}-${(document.getElementById('f-guest').value||'khach').replace(/\s+/g,'-')}.png`;
+    a.download=exportFileName();
     a.href=canvas.toDataURL('image/png'); a.click();
     syncNow('final');
   } catch(e){alert('Lỗi: '+e.message);}
@@ -1582,12 +1563,9 @@ async function downloadImage() {
 async function shareImage() {
   setLoad(true);
   try {
-    const src=document.getElementById('inv-export').firstElementChild;
-    await waitImages(src);
-    const canvas=await html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+    const canvas=await invoiceCanvas();
     canvas.toBlob(async(blob)=>{
-      const prefix=(x=>x==='deposit'?'hoadon-coc':x==='bus'?'hoadon-vexe':'hoadon')(document.getElementById('f-inv-type').value);
-      const name=`${prefix}-${(document.getElementById('f-guest').value||'khach').replace(/\s+/g,'-')}.png`;
+      const name=exportFileName();
       const file=new File([blob],name,{type:'image/png'});
       if(navigator.share&&navigator.canShare({files:[file]})){
         await navigator.share({files:[file],title:"Sen's Hóa Đơn"});
@@ -1656,8 +1634,24 @@ async function openFromUrl() {
   } catch(e) { alert(e.message); }
 }
 
+// ?open=<id>&export=1 → chỉ vẽ hóa đơn cho connector MCP chụp, không lưu gì
+async function exportReady() {
+  try {
+    const id=new URLSearchParams(location.search).get('open');
+    if(!id) throw new Error('Thiếu ?open=<id>');
+    const rows=await sb('invoices?select=data,customer_id&id=eq.'+encodeURIComponent(id));
+    if(!rows[0]) throw new Error('Không tìm thấy hóa đơn '+id);
+    applyPayload(Object.assign({}, rows[0].data, {id}, rows[0].customer_id?{customer_id:rows[0].customer_id}:{}));
+    await waitImages(document.getElementById('inv-export'));
+    if(document.fonts&&document.fonts.ready) await document.fonts.ready;
+    window.__INVOICE_READY=true;
+  } catch(e) { window.__INVOICE_ERROR=e.message||String(e); }
+}
+window.__exportPNG=async()=>(await invoiceCanvas()).toDataURL('image/png');
+window.__exportFileName=exportFileName;
+
 init();
-openFromUrl();
+if (EXPORT_MODE) exportReady(); else openFromUrl();
 </script>
 </body>
 </html>
