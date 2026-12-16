@@ -1,0 +1,7 @@
+# bí mật: chỉ nằm trong biến môi trường Railway
+.env
+.env.*
+!.env.example
+# connector MCP
+node_modules/
+mcp/dist/

@@ -6,6 +6,7 @@
 <title>Sen's Invoice</title>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas-pro@1.6.7/dist/html2canvas-pro.min.js"></script>
 <script src="sb.js"></script>
+<script src="billing.js"></script>
 <script src="shell.js" defer></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@300;400;500;600&display=swap');
@@ -519,6 +520,12 @@ input:focus, select:focus, textarea:focus {
 <script>
 let items = [], idc = 0, curTab = 'form';
 
+// ── Export mode (?open=<id>&export=1): the MCP connector opens this page to capture the invoice.
+// Saves nothing (no scheduleSync / syncNow, status untouched, local draft untouched),
+// and sets window.__INVOICE_READY = true once the invoice is drawn (on error: window.__INVOICE_ERROR).
+// The form stays as is: hiding it changes html2canvas text rendering, so the image would no longer match Save PNG.
+const EXPORT_MODE = new URLSearchParams(location.search).get('export') === '1';
+
 let PRESET_GROUPS = [
   {
     label: '🛏 Room', key: 'room',
@@ -812,25 +819,22 @@ function applyPayload(p) {
 }
 
 function saveLocal() {
+  if (EXPORT_MODE) return;
   try { localStorage.setItem(LS_DRAFT, JSON.stringify(collectPayload())); } catch {}
   if (currentInvoiceId) localStorage.setItem(LS_INV_ID, currentInvoiceId);
 }
 
 function scheduleSync(status='draft') {
-  if (isApplying) return;
+  if (isApplying || EXPORT_MODE) return;
   saveLocal();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(()=>syncNow(status), 2000);
 }
 
 // payload → invoices row; the full payload rides in data so applyPayload can reopen it as is
-function invoiceRow(p) {
-  return {id:p.id, status:p.status, lang:p.lang, invoice_type:p.invoice_type||'full', guest:p.guest||'', phone:p.phone||'',
-    room:p.room||'', checkin:p.checkin||null, checkout:p.checkout||null,
-    subtotal:Math.round(p.subtotal||0), balance:Math.round(p.balance||0), created_at:p.created_at, data:p,
-    ...(p.customer_id?{customer_id:p.customer_id}:{})};
-}
+function invoiceRow(p) { return Billing.invoiceRow(p); }   // billing.js
 async function syncNow(status='draft') {
+  if (EXPORT_MODE) return;
   if (status==='final') sentStatus='final';
   if (!currentInvoiceId) currentInvoiceId = newInvoiceId();
   showSync('💾 Saving...', 600);
@@ -962,7 +966,7 @@ async function backupAll() {
 // ── INIT ──
 function init() {
   buildPresets();
-  const draft = localStorage.getItem(LS_DRAFT);
+  const draft = EXPORT_MODE ? null : localStorage.getItem(LS_DRAFT);
   if (draft) {
     try { applyPayload(JSON.parse(draft)); }
     catch { items.push({id:++idc, n:'Room (OTA)', q:1, u:'room', p:0, disc:0, note:''}); drawForms(); render(); }
@@ -1021,8 +1025,9 @@ function upd(id,f,v) {
   if(el) el.textContent=fmtD(iSum(it));
   render();
 }
-function iRaw(it) { return (it.q??1)*(it.p||0); }
-function iSum(it) { return iRaw(it)*(1-(it.disc||0)/100); }
+// line amount: billing.js (shared with the MCP connector)
+function iRaw(it) { return Billing.iRaw(it); }
+function iSum(it) { return Billing.iSum(it); }
 
 function drawForms() {
   document.getElementById('items-con').innerHTML = items.map((it,idx)=>{
@@ -1106,7 +1111,7 @@ function buildHTML(target, sub, dep, rem) {
   const invType=document.getElementById('f-inv-type').value;
   const depPct=Math.min(100,Math.max(1,parseFloat(document.getElementById('f-dep-pct').value)||50));
   const isDeposit=invType==='deposit';
-  const depAmt=isDeposit?Math.round(sub*depPct/100):0;
+  const depAmt=isDeposit?Billing.depositDue(sub,depPct):0;
   const depRem=isDeposit?sub-depAmt:0;
 
   const rows=items.map((it,idx)=>{
@@ -1230,14 +1235,20 @@ function scalePreview() {
 }
 
 // ── EXPORT ──
+function exportFileName(){
+  return Billing.fileName({invoice_type:document.getElementById('f-inv-type').value, guest:document.getElementById('f-guest').value}, 'en');
+}
+// one html2canvas call for Save PNG, Share and the MCP connector (?export=1) → identical images
+function invoiceCanvas() {
+  const src=document.getElementById('inv-export').firstElementChild;
+  return html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+}
 async function downloadImage() {
   setLoad(true);
   try {
-    const src=document.getElementById('inv-export').firstElementChild;
-    const canvas=await html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+    const canvas=await invoiceCanvas();
     const a=document.createElement('a');
-    const prefix=document.getElementById('f-inv-type').value==='deposit'?'invoice-deposit':'invoice';
-    a.download=`${prefix}-${(document.getElementById('f-guest').value||'guest').replace(/\s+/g,'-')}.png`;
+    a.download=exportFileName();
     a.href=canvas.toDataURL('image/png'); a.click();
     syncNow('final');
   } catch(e){alert('Error: '+e.message);}
@@ -1247,11 +1258,9 @@ async function downloadImage() {
 async function shareImage() {
   setLoad(true);
   try {
-    const src=document.getElementById('inv-export').firstElementChild;
-    const canvas=await html2canvas(src,{scale:3,useCORS:true,backgroundColor:'#fff',logging:false,width:480,windowWidth:480});
+    const canvas=await invoiceCanvas();
     canvas.toBlob(async(blob)=>{
-      const prefix=document.getElementById('f-inv-type').value==='deposit'?'invoice-deposit':'invoice';
-      const name=`${prefix}-${(document.getElementById('f-guest').value||'guest').replace(/\s+/g,'-')}.png`;
+      const name=exportFileName();
       const file=new File([blob],name,{type:'image/png'});
       if(navigator.share&&navigator.canShare({files:[file]})){
         await navigator.share({files:[file],title:"Sen's Invoice"});
@@ -1317,8 +1326,25 @@ async function openFromUrl() {
   } catch(e) { alert(e.message); }
 }
 
+// ?open=<id>&export=1 → draw the invoice for the MCP connector, save nothing
+async function exportReady() {
+  try {
+    const id=new URLSearchParams(location.search).get('open');
+    if(!id) throw new Error('Missing ?open=<id>');
+    const rows=await sb('invoices?select=data,customer_id&id=eq.'+encodeURIComponent(id));
+    if(!rows[0]) throw new Error('Invoice not found: '+id);
+    applyPayload(Object.assign({}, rows[0].data, {id}, rows[0].customer_id?{customer_id:rows[0].customer_id}:{}));
+    const imgs=[...document.querySelectorAll('#inv-export img')];
+    await Promise.all(imgs.map(img=>img.complete?0:new Promise(r=>{img.onload=img.onerror=r;})));
+    if(document.fonts&&document.fonts.ready) await document.fonts.ready;
+    window.__INVOICE_READY=true;
+  } catch(e) { window.__INVOICE_ERROR=e.message||String(e); }
+}
+window.__exportPNG=async()=>(await invoiceCanvas()).toDataURL('image/png');
+window.__exportFileName=exportFileName;
+
 init();
-openFromUrl();
+if (EXPORT_MODE) exportReady(); else openFromUrl();
 </script>
 </body>
 </html>
