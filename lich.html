@@ -289,7 +289,10 @@ async function load(){
       if(!isDate(st.in)) return;
       if(!HOME.test(st.place||'')){ add({...base,room:'combo',day:st.in,type:'other',what:`Đêm ${k+1}: ${st.place||'?'}`,meta:`Combo ${c.code}`,ref:`combo:${c.code}:stay${k}`}); return; }
       // đêm ở chính cơ sở mình: số phòng lấy từ "Tên phòng" của đêm đó, không có thì từ checklist "Khóa phòng"
-      let rooms=roomsOf(st.room); if(!rooms.length) rooms=roomsOf(ckRoom.detail);
+      // ưu tiên: chọn tay ở combo.html > số phòng gõ ở combo > checklist > phòng combo.html tự xếp
+      const codes=()=>(st.codes||[]).map(k=>ensureRoom(k,HA?k:'P'+k));
+      let rooms=st.manual?codes():[]; if(!rooms.length) rooms=roomsOf(st.room);
+      if(!rooms.length) rooms=roomsOf(ckRoom.detail); if(!rooms.length) rooms=codes();
       const out=isDate(st.out)&&st.out>st.in?st.out:addD(st.in,1), list=rooms.length?rooms:['combo'];
       const rl=rooms.map(r=>(ROOMS.find(x=>x.k===r)||{}).lbl||r).join(', ');
       (stays[key]=stays[key]||[]).push({room:list[0],ci:st.in,co:out});

@@ -71,6 +71,10 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   background:var(--ink);color:var(--paper);border-radius:999px;padding:8px 16px;font-size:.88rem;opacity:0;pointer-events:none;
   transition:opacity .2s;max-width:calc(100vw - 32px);text-align:center}
 .toast.show{opacity:1}
+.rooms{display:grid;gap:6px}
+.rooms .chips button.busy{opacity:.45;text-decoration:line-through}
+.rooms .chips button.on.busy{opacity:1;border-color:var(--bad);color:var(--bad);text-decoration:none}
+.rooms .warn{color:var(--bad)}
 .hist{margin-top:6px}
 .hist h2{font-family:var(--display);font-size:1.05rem;margin:0 0 8px}
 .hist-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;background:var(--paper);
@@ -381,6 +385,7 @@ function drawStays(){
       <legend><span class="n"></span>Đêm ${i+1} – Lưu trú</legend>
       <div class="chips" data-pick="stays.${i}.place" data-list="STAYS"></div>
       <label>Nơi ở (gõ nếu khác)<input data-k="stays.${i}.place"></label>
+      <div class="rooms" data-rooms="${i}"></div>
       <div class="row2"><label>Tên phòng / ghi chú<input data-k="stays.${i}.room" placeholder="VD: Phòng gỗ view đồi"></label><label>Số phòng<input data-k="stays.${i}.rooms" type="number" min="0" inputmode="numeric" placeholder="1"></label></div>
       <div class="row2"><label>Nhận phòng<input data-k="stays.${i}.in" type="date"></label><label>Trả phòng<input data-k="stays.${i}.out" type="date"></label></div>
     </fieldset>`).join('');
@@ -453,6 +458,74 @@ function onField(e){
 function changed(refill){ if(refill) fillForm(); else { drawBikeUp(); if(!S.qrNoteDirty){ S.qrNote=defaultQRNote(); const q=document.querySelector('[data-k="qrNote"]'); if(q&&document.activeElement!==q) q.value=S.qrNote; } }
   render(); saveLocal(); syncSoon(); }
 
+// ── xếp phòng cơ sở mình ──
+// Phòng đã xếp lưu ở stays[i].codes (không in lên hóa đơn khách); lich.html đọc codes để đặt khách vào đúng dòng phòng.
+const HA=SEN_CS==='hoaan';
+const HOME=HA?/h[oò]a an/i:/\bsen/i;
+const ROOM_CODES=HA?['HA-101','HA-102','HA-201','HA-204','HA-301','HA-302','HA-304','HA-404']:['101','102','103','104','105','106'];
+const AUTO_ORDER=HA?['HA-201','HA-204','HA-301','HA-302','HA-304','HA-404']:['101','106','105','103','104','102'];   // phòng gia đình xếp sau cùng, dorm không tự xếp
+const CAL_URL='https://sen-nghi-gio-production.up.railway.app/ical/';
+const roomLbl=k=>HA?k:'P'+k;
+const textRooms=t=>[...String(t||'').matchAll(/(^|\D)(\d{3})(?!\d)/g)].map(m=>HA?'HA-'+m[2]:m[2]);
+// ưu tiên: chọn tay > số phòng gõ ở "Tên phòng" > tự xếp
+const roomsOfStay=st=>{ const t=textRooms(st.room); return st.manual?(st.codes||[]):t.length?t:(st.codes||[]); };
+const today=()=>isoLocal(new Date());
+let BUSY=null;   // {taken:[{room,in,out,who}], ota:true nếu đọc được lịch phòng (Booking, Airbnb, đóng tay)}
+async function loadBusy(){
+  try{
+    const [invs,combos]=await Promise.all([
+      sb('invoices?select=id,guest,room,checkin,checkout,status,invoice_type,subtotal&deleted_at=is.null&cancelled_at=is.null&checkout=gt.'+today()+'&limit=1000'),
+      sb('combos?select=code,guest,data&deleted_at=is.null&cancelled_at=is.null&order=updated_at.desc&limit=1000')]);
+    const taken=[];
+    invs.forEach(i=>{ if(i.invoice_type==='bus'||(i.status!=='final'&&!(Number(i.subtotal)>0))) return;
+      textRooms(i.room).forEach(room=>taken.push({room,in:i.checkin,out:i.checkout,who:i.guest||i.id})); });
+    combos.forEach(c=>{ if(!String(c.guest||'').trim()) return;
+      ((c.data||{}).stays||[]).forEach(st=>{ if(!HOME.test(st.place||'')) return;
+        roomsOfStay(st).forEach(room=>taken.push({room,in:st.in,out:st.out,who:c.guest,code:c.code})); }); });
+    let ota=true;
+    await Promise.all(ROOM_CODES.map(async room=>{
+      for(const ch of ['booking','airbnb']){   // mỗi link bỏ block của chính kênh đó → gộp cả hai mới đủ
+        try{ const r=await fetch(CAL_URL+ch+'/'+room+'.ics',{cache:'no-store'}); if(!r.ok) throw 0;
+          for(const m of (await r.text()).matchAll(/DTSTART;VALUE=DATE:(\d{4})(\d\d)(\d\d)\s+DTEND;VALUE=DATE:(\d{4})(\d\d)(\d\d)/g))
+            taken.push({room,in:`${m[1]}-${m[2]}-${m[3]}`,out:`${m[4]}-${m[5]}-${m[6]}`,who:'lịch phòng'});
+        }catch(e){ ota=false; }
+      }
+    }));
+    BUSY={taken,ota};
+  }catch(e){ console.warn('[rooms]',e); BUSY=null; }
+  render();
+}
+const clash=(room,st)=>BUSY?BUSY.taken.find(t=>t.room===room&&t.code!==(S.code||'-')&&t.in<st.out&&t.out>st.in):null;
+// tự xếp: chỉ khi đã có tên khách, đêm ở cơ sở mình chưa qua, và nhân viên chưa tự chọn / tự gõ số phòng
+function autoRooms(){
+  if(!BUSY||!S.guest.trim()) return false;
+  let did=false, prev=[];
+  S.stays.forEach(st=>{
+    if(!HOME.test(st.place||'')||st.manual||textRooms(st.room).length||!st.in||!(st.out>st.in)||st.out<=today()) return;
+    const want=Number(st.rooms)>0?Number(st.rooms):Math.ceil(Math.max(1,S.pax)/2);
+    const picked=[...new Set([...(st.codes||[]),...prev,...AUTO_ORDER])].filter(r=>ROOM_CODES.includes(r)&&!clash(r,st)).slice(0,want);
+    if(String(picked)!==String(st.codes||[])){ st.codes=picked; did=true; }
+    prev=picked;
+  });
+  return did;
+}
+function drawRooms(){
+  document.querySelectorAll('[data-rooms]').forEach(box=>{
+    const i=Number(box.dataset.rooms), st=S.stays[i];
+    if(!st||!HOME.test(st.place||'')){ box._h=''; box.innerHTML=''; return; }
+    const cur=roomsOfStay(st), want=Number(st.rooms)>0?Number(st.rooms):Math.ceil(Math.max(1,S.pax)/2);
+    const bad=cur.map(r=>[r,clash(r,st)]).filter(x=>x[1]).map(([r,t])=>`${roomLbl(r)} trùng ${t.who} (${fmtD(t.in)} – ${fmtD(t.out)})`);
+    const msg=!BUSY?'Đang xem phòng trống…':!cur.length?(st.manual?'Chưa chọn phòng.':!S.guest.trim()?'Nhập tên khách là tự xếp phòng.':'Không còn phòng trống để tự xếp.')
+      :st.manual||textRooms(st.room).length?'Phòng chọn tay.':cur.length<want?`Chỉ còn ${cur.length}/${want} phòng trống.`:'Đã tự xếp phòng trống, bấm để đổi.';
+    // chỉ vẽ lại khi có đổi: vẽ lại lúc đang bấm (ô vừa gõ mất focus) sẽ làm mất cú bấm
+    const html=`<div class="chips">${ROOM_CODES.map(r=>`<button type="button" data-room="${r}" data-stay="${i}" class="${cur.includes(r)?'on ':''}${clash(r,st)?'busy':''}">${roomLbl(r)}</button>`).join('')}</div>
+      <p class="hint">${esc(msg)}${st.manual?' <button type="button" class="link" data-auto="'+i+'">Tự xếp lại</button>':''}</p>
+      ${bad.length?`<p class="hint warn">⚠ ${esc(bad.join('; '))}</p>`:''}
+      ${BUSY&&!BUSY.ota?'<p class="hint warn">⚠ Chưa đọc được lịch phòng (Booking, Airbnb): kiểm tra Lịch phòng trước khi chốt.</p>':''}`;
+    if(box._h!==html){ box._h=html; box.innerHTML=html; }
+  });
+}
+
 // ── invoice ──
 function steps(){
   const trip=x=>`${esc(x.time)} ngày ${fmtD(x.date||S.start)} · ${esc(x.tk)}<br>Đón: ${esc(x.from)} → Trả: ${esc(x.to)}`;
@@ -498,6 +571,8 @@ function invoiceHTML(){
   </div></div>`;
 }
 function render(){
+  if(autoRooms()){ saveLocal(); syncSoon(); }
+  drawRooms();
   const h=invoiceHTML(); $('pv').innerHTML=h; $('exp').innerHTML=h; renderCodebar();
   $('priceHint').textContent=S.price?'':'Gói này chưa có giá mặc định, hãy nhập giá combo / khách.';
 }
@@ -597,6 +672,10 @@ function init(){
     const del=e.target.closest('[data-extra-del]'); if(del){ S.extras.splice(Number(del.dataset.extraDel),1); drawExtras(); changed(true); return; }
     const pb=e.target.closest('[data-pkg]'); if(pb){ setPackage(pb.dataset.pkg); return; }
     const mb=e.target.closest('[data-mode]'); if(mb){ setMode(mb.dataset.mode); return; }
+    const rb=e.target.closest('[data-room]');
+    if(rb){ const st=S.stays[rb.dataset.stay], cur=roomsOfStay(st), r=rb.dataset.room;
+      st.codes=cur.includes(r)?cur.filter(x=>x!==r):[...cur,r].sort(); st.manual=true; changed(false); return; }
+    const au=e.target.closest('[data-auto]'); if(au){ const st=S.stays[au.dataset.auto]; st.codes=[]; st.manual=false; changed(false); return; }
     const b=e.target.closest('.chips[data-pick] button'); if(!b) return;
     const box=b.parentElement; setP(S,box.dataset.pick,LISTS[box.dataset.list][b.dataset.i]); changed(true); });
   $('qrReset').onclick=()=>{ S.qrNoteDirty=false; changed(true); };
@@ -606,6 +685,8 @@ function init(){
   $('toInv').onclick=()=>$('pv').scrollIntoView({behavior:'smooth',block:'start'});
   drawStays(); fillForm(); render();
   openFromUrl().then(took=>{ if(!took) reserveCode(); });
+  loadBusy();
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) loadBusy(); });
 }
 // combo.html?kh=KH-0001 → new combo for that guest · ?open=SEN-… → reopen a combo (links from khach.html)
 async function openFromUrl(){
