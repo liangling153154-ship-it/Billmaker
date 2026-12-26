@@ -467,6 +467,8 @@ const AUTO_ORDER=HA?['HA-201','HA-204','HA-301','HA-302','HA-304','HA-404']:['10
 const CAL_URL='https://sen-nghi-gio-production.up.railway.app/ical/';
 const roomLbl=k=>HA?k:'P'+k;
 const textRooms=t=>[...String(t||'').matchAll(/(^|\D)(\d{3})(?!\d)/g)].map(m=>HA?'HA-'+m[2]:m[2]);
+// số phòng cần: ô "Số phòng" > ghi chú kiểu "2 phòng" > 2 khách một phòng
+const wantRooms=st=>Number(st.rooms)||Number((String(st.room||'').match(/(^|\D)([1-9])\s*phòng/i)||[])[2])||Math.ceil(Math.max(1,S.pax)/2);
 // ưu tiên: chọn tay > số phòng gõ ở "Tên phòng" > tự xếp
 const roomsOfStay=st=>{ const t=textRooms(st.room); return st.manual?(st.codes||[]):t.length?t:(st.codes||[]); };
 const today=()=>isoLocal(new Date());
@@ -502,7 +504,7 @@ function autoRooms(){
   let did=false, prev=[];
   S.stays.forEach(st=>{
     if(!HOME.test(st.place||'')||st.manual||textRooms(st.room).length||!st.in||!(st.out>st.in)||st.out<=today()) return;
-    const want=Number(st.rooms)>0?Number(st.rooms):Math.ceil(Math.max(1,S.pax)/2);
+    const want=wantRooms(st);
     const picked=[...new Set([...(st.codes||[]),...prev,...AUTO_ORDER])].filter(r=>ROOM_CODES.includes(r)&&!clash(r,st)).slice(0,want);
     if(String(picked)!==String(st.codes||[])){ st.codes=picked; did=true; }
     prev=picked;
@@ -513,7 +515,7 @@ function drawRooms(){
   document.querySelectorAll('[data-rooms]').forEach(box=>{
     const i=Number(box.dataset.rooms), st=S.stays[i];
     if(!st||!HOME.test(st.place||'')){ box._h=''; box.innerHTML=''; return; }
-    const cur=roomsOfStay(st), want=Number(st.rooms)>0?Number(st.rooms):Math.ceil(Math.max(1,S.pax)/2);
+    const cur=roomsOfStay(st), want=wantRooms(st);
     const bad=cur.map(r=>[r,clash(r,st)]).filter(x=>x[1]).map(([r,t])=>`${roomLbl(r)} trùng ${t.who} (${fmtD(t.in)} – ${fmtD(t.out)})`);
     const msg=!BUSY?'Đang xem phòng trống…':!cur.length?(st.manual?'Chưa chọn phòng.':!S.guest.trim()?'Nhập tên khách là tự xếp phòng.':'Không còn phòng trống để tự xếp.')
       :st.manual||textRooms(st.room).length?'Phòng chọn tay.':cur.length<want?`Chỉ còn ${cur.length}/${want} phòng trống.`:'Đã tự xếp phòng trống, bấm để đổi.';
