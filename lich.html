@@ -6,6 +6,7 @@
 <title>Sen's Lịch công việc</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:wght@600;700&display=swap">
+<script src="billing.js"></script>
 <script src="sb.js"></script>
 <script src="animals.js"></script>
 <script src="shell.js" defer></script>
@@ -258,12 +259,24 @@ async function load(){
     if(!rooms.length) rooms=roomsOf(items.map(it=>it.n).join(' | '));
     if(!rooms.length&&String(i.room||'').trim()) rooms=[ensureRoom('x:'+i.room.trim(),i.room.trim())];
     const room=rooms[0]||'', rl=rooms.map(k=>(ROOMS.find(r=>r.k===k)||{}).lbl||k).join(', ');
-    (stays[key]=stays[key]||[]).push({room,ci,co});
+    // đổi phòng giữa các đêm (101 đêm đầu, 103 đêm sau) → mỗi phòng một đoạn
+    const parsed=Billing.roomStays(i.room,items,ci,co);
+    const seg=parsed&&parsed.map(x=>({room:roomsOf(x.room)[0],in:x.in,out:x.out}));
+    if(seg) seg.forEach(x=>(stays[key]=stays[key]||[]).push({room:x.room,ci:x.in,co:x.out}));
+    else (stays[key]=stays[key]||[]).push({room,ci,co});
     const ameta=[co!==ci?'đến '+dm(co):'',rooms.length>1?rl:'',rooms.length?'':'Chưa ghi phòng'].filter(Boolean).join(' · ');
-    add({...base,room,day:ci,type:'arrive',what:'Nhận phòng',meta:ameta,ref:`inv:${i.id}:arrive`});
-    rooms.slice(1).forEach(r=>add({...base,room:r,day:ci,type:'arrive',what:'Nhận phòng',meta:ameta,ref:`inv:${i.id}:arrive:${r}`}));
-    for(let d=addD(ci,1); d<co; d=addD(d,1)) rooms.forEach(r=>add({...base,room:r,day:d,type:'stay'}));
-    if(co!==ci) rooms.forEach((r,k)=>add({...base,room:r,day:co,type:'leave',what:'Trả phòng',meta:rooms.length>1?rl:'',ref:`inv:${i.id}:leave${k?':'+r:''}`}));
+    if(seg){
+      const lbl=k=>(ROOMS.find(r=>r.k===k)||{}).lbl||k;
+      seg.forEach((x,k)=>{ const prev=seg[k-1], next=seg[k+1];
+        add({...base,room:x.room,day:x.in,type:'arrive',what:prev?'Đổi phòng đến':'Nhận phòng',meta:prev?'từ '+lbl(prev.room):'đổi sang '+lbl(next.room)+' ngày '+dm(x.out),ref:`inv:${i.id}:arrive${k?':'+x.room:''}`});
+        add({...base,room:x.room,day:x.out,type:'leave',what:next?'Đổi phòng đi':'Trả phòng',meta:next?'sang '+lbl(next.room):'',ref:`inv:${i.id}:leave${k?':'+x.room:''}`});
+      });
+    } else {
+      add({...base,room,day:ci,type:'arrive',what:'Nhận phòng',meta:ameta,ref:`inv:${i.id}:arrive`});
+      rooms.slice(1).forEach(r=>add({...base,room:r,day:ci,type:'arrive',what:'Nhận phòng',meta:ameta,ref:`inv:${i.id}:arrive:${r}`}));
+      for(let d=addD(ci,1); d<co; d=addD(d,1)) rooms.forEach(r=>add({...base,room:r,day:d,type:'stay'}));
+      if(co!==ci) rooms.forEach((r,k)=>add({...base,room:r,day:co,type:'leave',what:'Trả phòng',meta:rooms.length>1?rl:'',ref:`inv:${i.id}:leave${k?':'+r:''}`}));
+    }
     items.forEach(it=>{
       if(it.bus) return;
       const k=itemKind(it.n||''); if(!k) return;

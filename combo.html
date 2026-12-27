@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:ital,wght@0,600;0,700;1,500&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/html2canvas-pro@1.6.7/dist/html2canvas-pro.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="billing.js"></script>
 <script src="sb.js"></script>
 <script src="shell.js" defer></script>
 <style>
@@ -476,11 +477,13 @@ let BUSY=null;   // {taken:[{room,in,out,who}], ota:true nếu đọc được l
 async function loadBusy(){
   try{
     const [invs,combos]=await Promise.all([
-      sb('invoices?select=id,guest,room,checkin,checkout,status,invoice_type,subtotal&deleted_at=is.null&cancelled_at=is.null&checkout=gt.'+today()+'&limit=1000'),
+      sb('invoices?select=id,guest,room,checkin,checkout,status,invoice_type,subtotal,items:data->items&deleted_at=is.null&cancelled_at=is.null&checkout=gt.'+today()+'&limit=1000'),
       sb('combos?select=code,guest,data&deleted_at=is.null&cancelled_at=is.null&order=updated_at.desc&limit=1000')]);
     const taken=[];
     invs.forEach(i=>{ if(i.invoice_type==='bus'||(i.status!=='final'&&!(Number(i.subtotal)>0))) return;
-      textRooms(i.room).forEach(room=>taken.push({room,in:i.checkin,out:i.checkout,who:i.guest||i.id})); });
+      const seg=Billing.roomStays(i.room,i.items,i.checkin,i.checkout);   // đổi phòng giữa các đêm
+      if(seg) seg.forEach(x=>taken.push({room:HA?'HA-'+x.room:x.room,in:x.in,out:x.out,who:i.guest||i.id}));
+      else textRooms(i.room).forEach(room=>taken.push({room,in:i.checkin,out:i.checkout,who:i.guest||i.id})); });
     combos.forEach(c=>{ if(!String(c.guest||'').trim()) return;
       ((c.data||{}).stays||[]).forEach(st=>{ if(!HOME.test(st.place||'')) return;
         roomsOfStay(st).forEach(room=>taken.push({room,in:st.in,out:st.out,who:c.guest,code:c.code})); }); });

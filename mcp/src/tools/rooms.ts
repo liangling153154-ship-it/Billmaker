@@ -64,7 +64,8 @@ export async function checkRooms(o: { checkin: string; checkout: string; rooms?:
     let rs = Billing.roomsOf(i.room);
     if (!rs.length) rs = Billing.roomsOf((i.items || []).map((it: any) => it.n).join(' | '));
     if (!rs.length) { noRoom.push({ ref: i.id, khach: i.guest, checkin: i.checkin, checkout: i.checkout, phong: i.room || '' }); continue; }
-    for (const d of nights) if (d >= i.checkin && d < i.checkout) for (const r of rs) {
+    const seg = Billing.roomStays(i.room, i.items, i.checkin, i.checkout);   // đổi phòng giữa các đêm
+    for (const d of nights) if (d >= i.checkin && d < i.checkout) for (const r of seg ? seg.filter(x => d >= x.in && d < x.out).map(x => x.room) : rs) {
       const k = roomId(r, o.branch) + '|' + d; bm.set(k, [...(bm.get(k) || []), i]);
     }
   }

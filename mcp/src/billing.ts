@@ -39,6 +39,7 @@ export interface BillingApi {
   invoiceRow(p: Payload): Record<string, any>;
   newInvoiceId(): string;
   roomsOf(text: string): string[];
+  roomStays(room: unknown, items: any[], checkin: string, checkout: string): { room: string; in: string; out: string }[] | null;
   addD(s: string, n: number): string;
   dayDiff(a: string, b: string): number;
   isDate(s: unknown): boolean;

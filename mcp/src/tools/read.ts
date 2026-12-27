@@ -160,7 +160,7 @@ export function registerRead(server: McpServer) {
       const nights = Number(i.nights) || Billing.nights(i.checkin, i.checkout);
       if (!nights) continue;
       const rooms = Billing.roomsOf(i.room);
-      if (rooms.length) dem += nights * rooms.length;
+      if (rooms.length) dem += Billing.roomStays(i.room, i.items, i.checkin, i.checkout) ? nights : nights * rooms.length;
       else { demChuaRoPhong += nights; chuaRoPhong.push({ ref: b.ref, khach: b.guest, checkin: i.checkin, so_dem: nights }); }
     }
     const refs = new Set(allBills.map(b => b.kind + ':' + b.ref));

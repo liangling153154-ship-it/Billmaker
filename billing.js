@@ -151,6 +151,16 @@
     return out;
   }
 
+  // Khách đổi phòng giữa các đêm: "101&103" ở 2 đêm, mỗi phòng 1 dòng 1 đêm → đêm 1 ở 101, đêm 2 ở 103.
+  // Trả về [{room,in,out}] theo thứ tự ghi; null = cả các phòng ở suốt đợt (cách hiểu bình thường).
+  function roomStays(room, items, checkin, checkout) {
+    var codes = roomsOf(room);
+    if (codes.length < 2 || !isDate(checkin) || !isDate(checkout) || dayDiff(checkin, checkout) !== codes.length) return null;
+    var lines = (items || []).filter(function (it) { return it && !it.bus && /^(đêm|night)s?$/i.test(String(it.u || '').trim()); });
+    if (lines.length !== codes.length || !lines.every(function (it) { return Number(it.q) === 1; })) return null;
+    return codes.map(function (c, k) { return { room: c, in: addD(checkin, k), out: addD(checkin, k + 1) }; });
+  }
+
   // ══════════════════════ Xe máy (xe.html) ══════════════════════
 
   var isDate = function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || ''); };
@@ -237,7 +247,7 @@
     iRaw: iRaw, iSum: iSum, subtotal: subtotal, nights: nights, isDepositMode: isDepositMode, isOnBus: isOnBus,
     depositPct: depositPct, depositDue: depositDue, qrAmount: qrAmount, totals: totals, fmtUSD: fmtUSD,
     defaultQRNote: defaultQRNote, vqrTLV: vqrTLV, vqrCRC: vqrCRC, vqrNote: vqrNote, vietqrPayload: vietqrPayload,
-    BANKS: BANKS, qrInfo: qrInfo, fileName: fileName, invoiceRow: invoiceRow, newInvoiceId: newInvoiceId, roomsOf: roomsOf,
+    BANKS: BANKS, qrInfo: qrInfo, fileName: fileName, invoiceRow: invoiceRow, newInvoiceId: newInvoiceId, roomsOf: roomsOf, roomStays: roomStays,
     isDate: isDate, addD: addD, dayDiff: dayDiff,
     IS_BIKE: IS_BIKE, IS_CAR: IS_CAR, model: model, COST: COST, costOf: costOf,
     bikeRentals: bikeRentals, debtRows: debtRows, debtByModel: debtByModel
