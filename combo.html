@@ -487,7 +487,7 @@ async function loadBusy(){
     let ota=true;
     await Promise.all(ROOM_CODES.map(async room=>{
       for(const ch of ['booking','airbnb']){   // mỗi link bỏ block của chính kênh đó → gộp cả hai mới đủ
-        try{ const r=await fetch(CAL_URL+ch+'/'+room+'.ics',{cache:'no-store'}); if(!r.ok) throw 0;
+        try{ const r=await fetch(CAL_URL+ch+'/'+room+'.ics?bo=billmaker',{cache:'no-store'}); if(!r.ok) throw 0;
           for(const m of (await r.text()).matchAll(/DTSTART;VALUE=DATE:(\d{4})(\d\d)(\d\d)\s+DTEND;VALUE=DATE:(\d{4})(\d\d)(\d\d)/g))
             taken.push({room,in:`${m[1]}-${m[2]}-${m[3]}`,out:`${m[4]}-${m[5]}-${m[6]}`,who:'lịch phòng'});
         }catch(e){ ota=false; }

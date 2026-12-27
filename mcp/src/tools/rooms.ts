@@ -50,6 +50,8 @@ export async function checkRooms(o: { checkin: string; checkout: string; rooms?:
   // đêm bận theo lịch OTA
   const busy = new Map<string, any[]>();   // room|date → các dòng chặn
   for (const b of blocked) if (BUSY_TYPES.has(b.block_type) && b.date < o.checkout) {
+    // Lịch phòng tự khoá cho hóa đơn đã cọc ('bm:invoice:…'): hóa đơn đã được đọc trực tiếp bên dưới
+    if (String(b.ical_uid || '').startsWith('bm:invoice:')) continue;
     const k = b.room_id + '|' + b.date; busy.set(k, [...(busy.get(k) || []), b]);
   }
 
