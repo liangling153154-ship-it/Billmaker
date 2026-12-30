@@ -111,6 +111,7 @@
     personal: {bin: '970415', acc: '14862868', name: 'TO THI PHUONG LINH', bank: 'VietinBank', label: 'Tài khoản Cá nhân'},
     homestay: {bin: '970415', acc: '102885812778', name: 'HDK SEN HOMESTAY', bank: 'VietinBank', label: 'Tài khoản Homestay'},
     hung:     {bin: '970405', acc: '8314205207895', name: 'TO VAN HUNG', bank: 'Agribank', label: 'Tài khoản Tô Văn Hùng'},
+    hongmai:  {bin: '970418', acc: '8841210909', name: 'DOAN THI HONG MAI', bank: 'BIDV', label: 'Tài khoản Đoàn Thị Hồng Mai'},
     hoaan:    {bin: '970422', acc: '8868272878', name: 'HKD KHACH SAN HOA AN', bank: 'MB Bank', label: 'Tài khoản HKD Khách sạn Hòa An'}
   };
 

@@ -32,7 +32,7 @@ const fieldShape = {
   deposit: z.number().optional().describe('Hóa đơn full: tiền cọc ĐÃ nhận, trừ ra phần còn lại'),
   deposit_pct: z.number().min(1).max(100).optional().describe('Hóa đơn cọc / vé xe đặt cọc: % cần cọc, mặc định 50'),
   bus_mode: z.enum(['pay', 'deposit', 'onbus']).optional().describe('Vé xe: pay thu đủ, deposit đặt cọc theo %, onbus khách trả nhà xe'),
-  qr_account: z.enum(['none', 'homestay', 'personal', 'hung', 'hoaan']).optional().describe('Tài khoản in QR; mặc định none (Sen) / hoaan (Hòa An)'),
+  qr_account: z.enum(['none', 'homestay', 'personal', 'hung', 'hongmai', 'hoaan']).optional().describe('Tài khoản in QR; mặc định none (Sen) / hoaan (Hòa An)'),
   qr_note: z.string().optional().describe('Nội dung chuyển khoản tự chọn; để trống thì tự tạo như web'),
   note: z.string().optional(),
   rate: z.number().positive().optional().describe('Tỷ giá USD, mặc định 26323'),
