@@ -205,7 +205,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
       <legend>Mục thêm</legend>
       <div id="extras" style="display:contents"></div>
       <button type="button" class="btn ghost" data-extra-add style="width:100%">＋ Thêm mục nữa</button>
-      <p class="hint">Để trống thì không hiện trên hóa đơn. Số tiền là tổng cả mục (không nhân số khách).</p>
+      <p class="hint">Để trống thì không hiện trên hóa đơn. Số tiền chỉ ghi cho khách xem, không tự cộng vào tổng.</p>
     </fieldset>
 
     <fieldset>
@@ -215,11 +215,12 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
         <button type="button" data-mode="deposit">Đặt cọc</button>
       </div>
       <div class="row2">
-        <label>Giá combo / khách<input data-k="price" data-money inputmode="numeric"></label>
+        <label>Tổng tiền combo (cả đoàn)<input data-k="price" data-money inputmode="numeric"></label>
         <label class="opt-pay">Đã đặt cọc<input data-k="deposit" data-money inputmode="numeric"></label>
         <label class="opt-dep">% cọc<input data-k="depPct" type="number" min="1" max="100" inputmode="numeric"></label>
       </div>
       <p class="hint" id="priceHint" style="color:var(--bad)"></p>
+      <p class="hint" id="upNote"></p>
       <label>QR thanh toán<select data-k="qr" data-list="QR_OPTS"></select></label>
       <label class="opt-qr">Nội dung chuyển khoản<input data-k="qrNote" maxlength="70"></label>
       <p class="hint opt-qr">Tự điền từ mã hóa đơn và tên khách, sửa được. <button type="button" class="link" id="qrReset">↺ Mặc định</button></p>
@@ -300,8 +301,8 @@ const LISTS={
 const STOP_LBL={'Bến xe Mỹ Đình, Hà Nội':'Mỹ Đình','Bến xe Giáp Bát, Hà Nội':'Giáp Bát',"Sen's Homestay, TP Cao Bằng":"Sen's Homestay",'Hòa An Home, TP Cao Bằng':'Hòa An Home','Bến xe Bắc Ninh':'Bắc Ninh','Bến xe Vĩnh Niệm, Hải Phòng':'Vĩnh Niệm','Bến xe Tam Cốc, Ninh Bình':'Tam Cốc'};
 // One entry per combo package. nights drives the stays and every date after them.
 const PACKAGES={
-  '3n2d':{lbl:'3N2Đ', title:'Hóa đơn Combo Cao Bằng 3 ngày 2 đêm', nights:2, price:3350000, stays:["Sen's Homestay",'Đồi cỏ Ba Quang']},
-  '2n1d':{lbl:'2N1Đ', title:'Hóa đơn Combo Cao Bằng 2 ngày 1 đêm', nights:1, price:0, stays:["Sen's Homestay"]},   // no list price yet: staff type it
+  '3n2d':{lbl:'3N2Đ', title:'Hóa đơn Combo Cao Bằng 3 ngày 2 đêm', nights:2, stays:["Sen's Homestay",'Đồi cỏ Ba Quang']},
+  '2n1d':{lbl:'2N1Đ', title:'Hóa đơn Combo Cao Bằng 2 ngày 1 đêm', nights:1, stays:["Sen's Homestay"]},
 };
 const noteFor=p=>`Giá đã gồm xe khứ hồi, ${p.nights} đêm lưu trú, xe máy và các hỗ trợ trên. Chưa gồm xăng và vé tham quan.`;
 
@@ -328,7 +329,9 @@ const busUpTotal=x=>x.up&&busUp(x)?(Number(x.up.rate)||0)*(Number(x.up.qty)||0):
 const busUpAll=()=>busUpTotal(S.x1)+busUpTotal(S.x2);
 const bikeUpTotal=()=>isUpgrade()?(Number(S.bikeUp.rate)||0)*S.bike.qty*bikeDays():0;
 // older saved combos had no surcharge: open them unchanged
-function fromSaved(d){ const o=merge(blank(d.pkg),d); if(!d.bikeUp) o.bikeUp={rate:0}; return o; }
+function fromSaved(d){ const o=merge(blank(d.pkg),d); if(!d.bikeUp) o.bikeUp={rate:0};
+  if(!d.flat){ const cur=S; S=o; o.price=(Number(d.price)||0)*Math.max(1,o.pax)+upsTotal(); S=cur; }   // giá cũ tính theo khách → đổi sang tổng, số tiền giữ nguyên
+  return o; }
 function blank(key='3n2d'){
   const P=PACKAGES[key]||PACKAGES['3n2d'];
   const S={code:'', created:isoLocal(new Date()), status:'draft', pkg:key,
@@ -337,7 +340,7 @@ function blank(key='3n2d'){
     early:{on:true}, stays:P.stays.map(place=>({place})),
     bike:{type:BASE_BIKE, qty:2}, bikeUp:{rate:0}, shower:{on:true},
     x2:{time:'20:30', tk:'Cabin đơn', from:LISTS.STOPS[2], to:LISTS.STOPS[0], up:{rate:0, qty:0}},
-    extras:[], price:P.price, deposit:0, mode:'pay', depPct:50, qr:'none', qrNote:'', qrNoteDirty:false, note:noteFor(P)};
+    extras:[], flat:true, price:0, deposit:0, mode:'pay', depPct:50, qr:'none', qrNote:'', qrNoteDirty:false, note:noteFor(P)};
   chainDates(S); return S;
 }
 // night bus out on day 0, arrive day 1, one stay per night, night bus home the evening after the last night
@@ -358,8 +361,10 @@ function setP(o,p,v){const ks=p.split('.');const last=ks.pop();ks.reduce((a,k)=>
 let S=blank();
 const pkg=()=>PACKAGES[S.pkg]||PACKAGES['3n2d'];
 // deposit mode asks for depPct% of the total; pay mode subtracts what was already received
+// S.price là tổng cả đoàn do nhân viên tự tính và nhập; phụ phí, mục thêm chỉ ghi trên hóa đơn, không cộng vào
+const upsTotal=()=>bikeUpTotal()+busUpAll()+extraTotal();
 const totals=()=>{
-  const t=S.price*Math.max(1,S.pax)+bikeUpTotal()+busUpAll()+extraTotal();
+  const t=Number(S.price)||0;
   if(S.mode==='deposit'){ const c=Math.round(t*S.depPct/100); return {t, c, r:t-c, dep:true}; }
   return {t, c:S.deposit, r:t-S.deposit, dep:false};
 };
@@ -400,7 +405,6 @@ function setPackage(key){
   if(!P||key===S.pkg) return;
   S.pkg=key;
   S.stays=P.stays.map((place,i)=>({...(S.stays[i]||{}),place:(S.stays[i]&&S.stays[i].place)||place}));
-  if(S.price===old.price) S.price=P.price;        // only replace a price nobody typed over
   if(S.note===noteFor(old)) S.note=noteFor(P);
   chainDates(S); drawStays(); changed(true);
 }
@@ -435,13 +439,13 @@ function drawBusUp(){
   ['x1','x2'].forEach(k=>{ const x=S[k], show=busUp(x);
     $('upBox_'+k).style.display=show?'':'none'; if(!show) return;
     const r=Number(x.up.rate)||0, q=Number(x.up.qty)||0;
-    $('upHint_'+k).textContent=r&&q?`${q} khách × ${money(r)} = ${money(busUpTotal(x))} (cộng vào tổng)`:`Nâng cấp ${x.tk}: nhập phụ phí mỗi khách và số khách.`; });
+    $('upHint_'+k).textContent=r&&q?`${q} khách × ${money(r)} = ${money(busUpTotal(x))} (chỉ ghi, không tự cộng)`:`Nâng cấp ${x.tk}: nhập phụ phí mỗi khách và số khách.`; });
 }
 function drawBikeUp(){ drawBusUp();
   $('bikeUpBox').style.display=isUpgrade()?'':'none';
   if(!isUpgrade()) return;
   const r=Number(S.bikeUp.rate)||0;
-  $('bikeUpHint').textContent=r?`${S.bike.qty} xe × ${bikeDays()} ngày × ${money(r)} = ${money(bikeUpTotal())} (cộng vào tổng)`
+  $('bikeUpHint').textContent=r?`${S.bike.qty} xe × ${bikeDays()} ngày × ${money(r)} = ${money(bikeUpTotal())} (chỉ ghi, không tự cộng)`
     :isCar(S.bike.type)?`${S.bike.type}: nhập phụ phí mỗi xe / ngày (phần chênh so với giá combo đã gồm xe máy).`
     :`Đổi từ Wave sang ${S.bike.type}: nhập phụ phí mỗi xe / ngày.`;
 }
@@ -568,8 +572,8 @@ function invoiceHTML(){
     <ol>${steps().map((s,i)=>`<li><span class="i">${String(i+1).padStart(2,'0')}</span><div><h4>${s[0]}</h4><p>${s[1]}</p></div></li>`).join('')}</ol>
     ${T.dep
       ? `<div class="total"><span class="lbl">Cần cọc ${S.depPct}%</span><span class="amt">${money(T.c)}</span></div>
-    <div class="pay rows"><div><span>Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''}${extraTotal()>0?' + mục thêm':''})</span><b>${money(T.t)}</b></div><div><span>Còn lại</span><b>${money(T.r)}</b></div></div>`
-      : `<div class="total"><span class="lbl">Tổng (${money(S.price)} × ${Math.max(1,S.pax)} khách${bikeUpTotal()+busUpAll()>0?' + phụ phí':''}${extraTotal()>0?' + mục thêm':''})</span><span class="amt">${money(T.t)}</span></div>
+    <div class="pay rows"><div><span>Tổng${upsTotal()>0?' (đã gồm phụ phí)':''}</span><b>${money(T.t)}</b></div><div><span>Còn lại</span><b>${money(T.r)}</b></div></div>`
+      : `<div class="total"><span class="lbl">Tổng${upsTotal()>0?' (đã gồm phụ phí)':''}</span><span class="amt">${money(T.t)}</span></div>
     <div class="pay"><div><span>Đã cọc: </span><b>${money(T.c)}</b></div><div><span>Còn lại: </span><b>${money(T.r)}</b></div></div>`}
     ${qr}
     ${S.note?`<p class="note">${esc(S.note)}</p>`:''}
@@ -581,7 +585,8 @@ function render(){
   if(autoRooms()){ saveLocal(); syncSoon(); }
   drawRooms();
   const h=invoiceHTML(); $('pv').innerHTML=h; $('exp').innerHTML=h; renderCodebar();
-  $('priceHint').textContent=S.price?'':'Gói này chưa có giá mặc định, hãy nhập giá combo / khách.';
+  $('priceHint').textContent=S.price?'':'Hãy nhập tổng tiền combo của cả đoàn.';
+  $('upNote').textContent=upsTotal()>0?`Phụ phí đang ghi: ${money(upsTotal())}. Tổng tiền ở trên phải gồm sẵn khoản này.`:'Nhập đúng số khách phải trả, máy không nhân hay cộng thêm.';
 }
 // ── invoice code + Supabase ──
 let codeState='', codeErr='';
