@@ -506,10 +506,9 @@ function billCard(b,i,pays){
     <div class="row" style="justify-content:space-between"><b>${esc(billName(b))}</b>${chip(b.state)}</div>
     <div class="hint">${b.kind==='combo'?'Đi':'Nhận phòng'} ${esc(fmtD(b.start_date))||'—'} · ${esc(b.guest||'')}</div>
     <div class="money"><div>Tổng<b>${money(b.total)}</b></div><div>Đã thu<b>${money(b.paid)}</b></div><div>Còn lại<b>${money(b.remaining)}</b></div></div>
-    ${ps.some(p=>p.amount<0)?`<p class="hint" style="color:var(--bad);margin:6px 0 0">⚠ Có khoản ghi là <b>hoàn tiền</b> (số âm). Nếu thật ra là tiền khách trả, bấm Xoá khoản đó rồi ghi lại.</p>`:''}
     ${(()=>{ const d=Number((cur.deps||{})[b.kind+':'+b.ref])||0;
-      return d>0&&Number(b.paid)<=0&&b.state!=='cancelled'?`<p class="hint" style="margin:6px 0 0">Hóa đơn ghi khách đã cọc <b>${money(d)}</b> nhưng chưa ghi thu. <button type="button" class="btn ghost small" data-act="paydep" data-i="${i}" data-amt="${d}">Ghi cọc ${money(d)}</button></p>`:''; })()}
-    ${ps.map(p=>`<div class="pay"><span>${esc(fmtD(p.paid_on))} · ${p.amount<0?'Hoàn ':''}${money(Math.abs(p.amount))}${p.account?' · '+esc(p.account):''}${p.note?' · '+esc(p.note):''}</span>
+      return d>0&&Number(b.paid)<=0&&!ps.some(p=>p.amount>0)&&b.state!=='cancelled'?`<p class="hint" style="margin:6px 0 0">Hóa đơn ghi khách đã cọc <b>${money(d)}</b> nhưng chưa ghi thu. <button type="button" class="btn ghost small" data-act="paydep" data-i="${i}" data-amt="${d}">Ghi cọc ${money(d)}</button></p>`:''; })()}
+    ${ps.map(p=>`<div class="pay"><span${p.amount<0?' style="color:var(--bad)"':''}>${esc(fmtD(p.paid_on))} · ${p.amount<0?'↩ Hoàn lại khách ':''}${money(Math.abs(p.amount))}${p.account?' · '+esc(p.account):''}${p.note?' · '+esc(p.note):''}</span>
       <button type="button" class="x" data-act="unpay" data-p="${esc(p.id)}">Xoá</button></div>`).join('')}
     <form class="card" data-payform="${i}" hidden style="margin:8px 0 0;background:var(--soft)">
       <div class="grid">
@@ -518,9 +517,22 @@ function billCard(b,i,pays){
         <label>Nhận qua<input name="account" list="accts" placeholder="Chuyển khoản / tiền mặt"></label>
         <label>Ghi chú<input name="note" placeholder="Ví dụ: cọc 50%"></label>
       </div>
-      <label class="row" style="flex-direction:row;margin-top:8px;color:var(--ink)"><input type="checkbox" name="refund" style="width:auto"> <span style="color:var(--bad)">Đây là tiền <b>hoàn lại</b> cho khách (chỉ tích khi trả tiền lại cho khách)</span></label>
       <div class="row" style="margin-top:8px"><button class="btn primary small">Lưu khoản thu</button><span class="err" data-payerr></span></div>
     </form>
+    ${Number(b.paid)>0?`<form class="card" data-refundform="${i}" hidden style="margin:8px 0 0;border-color:var(--bad)">
+      <b style="color:var(--bad)">↩ Hoàn lại tiền cho khách</b>
+      <p class="hint">Đang giữ của khách ${money(b.paid)}. Số tiền hoàn sẽ trừ vào phần đã thu.</p>
+      <div class="filters" style="margin:8px 0" role="group" aria-label="Chọn số tiền hoàn">
+        <button type="button" data-rpct="100">Hoàn hết</button><button type="button" data-rpct="50">Hoàn 50%</button><button type="button" data-rpct="">Số khác</button></div>
+      <div class="grid">
+        <label>Số tiền hoàn<input name="amount" inputmode="numeric" autocomplete="off"></label>
+        <label>Ngày hoàn<input name="paid_on" type="date" value="${today()}"></label>
+        <label>Hoàn qua<input name="account" list="accts" placeholder="Chuyển khoản / tiền mặt"></label>
+        <label>Lý do<input name="note" placeholder="Ví dụ: khách hủy trước 7 ngày"></label>
+      </div>
+      ${b.state!=='cancelled'?`<label class="row" style="flex-direction:row;flex-wrap:nowrap;margin-top:10px;color:var(--ink)"><input type="checkbox" name="cancel" style="width:20px;height:20px;flex:none"> <span>Hủy luôn hóa đơn này (khách không đến nữa)</span></label>`:''}
+      <div class="row" style="margin-top:10px"><button class="btn danger small">Lưu khoản hoàn</button><button type="button" class="btn ghost small" data-rclose>Đóng</button><span class="err" data-payerr role="alert"></span></div>
+    </form>`:''}
     <div class="row" style="margin-top:8px">
       <a class="btn ghost small" href="${editorUrl(b)}">Mở hóa đơn</a>
       ${b.state==='paid'?`<span class="chip s-paid" style="align-self:center">✓ Đã thu đủ</span>`
@@ -529,6 +541,7 @@ function billCard(b,i,pays){
           <button type="button" class="btn ghost small" data-act="pay" data-i="${i}">💵 Thu một phần</button>`
         :`<button type="button" class="btn primary small" data-act="pay" data-i="${i}">💵 Ghi thu tiền</button>`}
       ${b.state!=='paid'&&b.state!=='cancelled'&&Number(b.remaining)>0?`<button type="button" class="btn small" style="background:var(--good);color:#fff;border-color:var(--good)" data-act="markpaid" data-i="${i}">✓ Đã thu đủ</button>`:''}
+      ${Number(b.paid)>0?`<button type="button" class="btn danger small" data-act="refund" data-i="${i}">↩ Hoàn lại tiền</button>`:''}
       ${b.state==='draft'?`<button type="button" class="btn ghost small" data-act="sent" data-i="${i}">Đã gửi khách</button>`:''}
       ${b.state==='cancelled'?`<button type="button" class="btn ghost small" data-act="uncancel" data-i="${i}">Khôi phục</button>`
         :`<button type="button" class="btn danger small" data-act="cancel" data-i="${i}">Hủy</button>`}
@@ -538,6 +551,7 @@ async function onBillAction(e){
   const el=e.currentTarget, act=el.dataset.act, b=cur.bills[el.dataset.i];
   try{
     if(act==='pay'){ const f=document.querySelector(`[data-payform="${el.dataset.i}"]`); f.hidden=!f.hidden; f.onsubmit=ev=>savePay(ev,b); if(!f.hidden) f.amount.focus(); return; }
+    if(act==='refund'){ openRefund(document.querySelector(`[data-refundform="${el.dataset.i}"]`),b); return; }
     if(act==='payall'){ if(!confirm(`Ghi đã thu nốt ${money(b.remaining)} hôm nay cho ${billName(b)}?`)) return;
       await sb('payments',{method:'POST',prefer:'return=minimal',body:{customer_id:cur.c.id,
         invoice_id:b.kind==='invoice'?b.ref:null, combo_code:b.kind==='combo'?b.ref:null,
@@ -557,22 +571,51 @@ async function onBillAction(e){
     if(act==='cancel'){ if(!confirm('Hủy '+billName(b)+'? Có thể khôi phục lại sau.')) return;
       await sb(table(b)+encodeURIComponent(b.ref),{method:'PATCH',prefer:'return=minimal',body:{cancelled_at:new Date().toISOString()}}); }
     if(act==='uncancel') await sb(table(b)+encodeURIComponent(b.ref),{method:'PATCH',prefer:'return=minimal',body:{cancelled_at:null}});
-    if(act==='unpay'){ if(!confirm('Xoá khoản thu này? (dùng khi ghi nhầm)')) return;
+    if(act==='unpay'){ if(!confirm('Xoá khoản này khỏi sổ thu? (dùng khi ghi nhầm)')) return;
       await sb('payments?id=eq.'+encodeURIComponent(el.dataset.p),{method:'PATCH',prefer:'return=minimal',body:{deleted_at:new Date().toISOString()}}); }
     loadProfile(cur.c.id);
   }catch(err){ toast('Lỗi: '+errText(err)); }
 }
 async function savePay(ev,b){
   ev.preventDefault(); const f=ev.target, out=f.querySelector('[data-payerr]');
-  let amt=parseInt(String(f.amount.value).replace(/\D/g,''),10)||0;
+  const amt=parseInt(String(f.amount.value).replace(/\D/g,''),10)||0;
   if(!amt){ out.textContent='Nhập số tiền.'; return; }
-  if(f.refund.checked){ if(!confirm(`Ghi ${money(amt)} là TIỀN HOÀN LẠI cho khách?\n(Số này sẽ bị TRỪ khỏi tiền đã thu. Nếu là tiền khách trả, bấm Hủy và bỏ tích ô hoàn tiền.)`)) return; amt=-amt; }
   try{
     await sb('payments',{method:'POST',prefer:'return=minimal',body:{customer_id:cur.c.id,
       invoice_id:b.kind==='invoice'?b.ref:null, combo_code:b.kind==='combo'?b.ref:null,
       amount:amt, paid_on:f.paid_on.value||today(), account:f.account.value.trim(), note:f.note.value.trim()}});
-    toast('Đã ghi '+money(Math.abs(amt))); loadProfile(cur.c.id);
+    toast('Đã ghi '+money(amt)); loadProfile(cur.c.id);
   }catch(err){ out.textContent=errText(err); }
+}
+// ── hoàn lại tiền cho khách: ghi vào payments số âm, không quá số đang giữ ──
+function openRefund(f,b){
+  f.hidden=!f.hidden; if(f.hidden) return;
+  const held=Math.round(Number(b.paid)||0), btns=f.querySelectorAll('[data-rpct]');
+  const mark=x=>btns.forEach(y=>y.setAttribute('aria-pressed',y===x));
+  btns.forEach(x=>x.onclick=()=>{ mark(x); f.amount.value=x.dataset.rpct?money(Math.round(held*x.dataset.rpct/100)).replace(' đ',''):'';
+    f.querySelector('[data-payerr]').textContent=''; if(!x.dataset.rpct) f.amount.focus(); });
+  f.amount.oninput=()=>mark(btns[2]);
+  f.querySelector('[data-rclose]').onclick=()=>{ f.hidden=true; };
+  f.onsubmit=ev=>saveRefund(ev,b,held);
+  f.scrollIntoView({block:'nearest'});
+}
+async function saveRefund(ev,b,held){
+  ev.preventDefault(); const f=ev.target, out=f.querySelector('[data-payerr]'), btn=f.querySelector('button.danger');
+  const amt=parseInt(String(f.amount.value).replace(/\D/g,''),10)||0, cancel=!!(f.cancel&&f.cancel.checked);
+  out.textContent='';
+  if(!amt){ out.textContent='Chọn hoặc nhập số tiền hoàn.'; return; }
+  if(amt>held){ out.textContent='Chỉ đang giữ '+money(held)+', không hoàn quá số này được.'; return; }
+  if(!confirm(`Ghi đã hoàn lại ${money(amt)} cho khách?`+(cancel?`\n${billName(b)} cũng sẽ bị hủy.`:''))) return;
+  btn.disabled=true;
+  try{
+    await sb('payments',{method:'POST',prefer:'return=minimal',body:{customer_id:cur.c.id,
+      invoice_id:b.kind==='invoice'?b.ref:null, combo_code:b.kind==='combo'?b.ref:null,
+      amount:-amt, paid_on:f.paid_on.value||today(), account:f.account.value.trim(), note:f.note.value.trim()}});
+  }catch(err){ out.textContent=errText(err); btn.disabled=false; return; }
+  let msg='Đã ghi hoàn '+money(amt);
+  if(cancel) try{ await sb(table(b)+encodeURIComponent(b.ref),{method:'PATCH',prefer:'return=minimal',body:{cancelled_at:new Date().toISOString()}}); msg+=' và hủy hóa đơn'; }
+    catch(err){ msg+=', nhưng chưa hủy được hóa đơn. Bấm Hủy để thử lại.'; }
+  toast(msg); loadProfile(cur.c.id);
 }
 // "Xoá" chỉ ẩn (deleted_at), giống hóa đơn: khôi phục được trong Supabase
 async function deleteCustomer(){
