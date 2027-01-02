@@ -121,6 +121,18 @@ function senSaved(path, body, data, ok) {
   } catch (e) {}
 }
 
+// Sổ thu của một hóa đơn: tiền đã nhận và các khoản đã hoàn, để in phần hoàn tiền lên hóa đơn gửi khách.
+async function senLedger(id){
+  const ps=await sb('payments?select=amount,paid_on,account,note&deleted_at=is.null&order=paid_on.asc,created_at.asc&invoice_id=eq.'+encodeURIComponent(id));
+  return {id, got:ps.reduce((s,x)=>s+Math.max(0,Number(x.amount)||0),0),
+    refunds:ps.filter(x=>Number(x.amount)<0).map(x=>({amount:-Number(x.amount),on:x.paid_on||'',via:x.account||'',why:x.note||''}))};
+}
+// Không có khoản hoàn: giữ nguyên số cọc gõ trên form. Có khoản hoàn: tính theo sổ thu (không thấp hơn số cọc trên form).
+function senSettle(sub,dep,ledger){
+  const back=ledger.refunds.reduce((s,x)=>s+x.amount,0), got=back>0?Math.max(dep,ledger.got):dep;
+  return {got, back, rem:sub-got+back};
+}
+
 // Hóa đơn "sau cọc" (đầy đủ, có ô "tiền cọc đã nhận") gửi khách → tự ghi khoản cọc vào sổ thu
 // nếu sổ thu của hóa đơn đó chưa đủ số cọc. Chỉ bù phần thiếu, không bao giờ ghi trùng.
 async function senAutoDeposit({kind, ref, customer_id, deposit}){

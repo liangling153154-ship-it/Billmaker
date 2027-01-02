@@ -6,7 +6,7 @@
 <title>Sen's Hóa Đơn</title>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas-pro@1.6.7/dist/html2canvas-pro.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="sb.js"></script>
+<script src="sb.js?v=20270102"></script>
 <script src="billing.js"></script>
 <script src="shell.js" defer></script>
 <style>
@@ -846,6 +846,19 @@ function toggleGroup(key) {
 const LS_DRAFT  = 'sens_draft_vi_v1'+(SEN_CS==='sen'?'':'_'+SEN_CS);
 const LS_INV_ID = 'sens_inv_id_vi_v1'+(SEN_CS==='sen'?'':'_'+SEN_CS);
 let currentInvoiceId = null;
+// khoản thu/hoàn đã ghi trong sổ thu của hóa đơn đang mở (chỉ đọc)
+let ledger = {id:null, got:0, refunds:[]};
+const curLedger = () => ledger.id===currentInvoiceId ? ledger : {got:0, refunds:[]};
+async function loadLedger() {
+  const id=currentInvoiceId; if(!id) return;
+  const l=await senLedger(id);
+  if (id!==currentInvoiceId || JSON.stringify(l)===JSON.stringify(ledger)) return;
+  ledger=l;
+  const was=isApplying; isApplying=true; render(); isApplying=was;   // vẽ lại, không lưu
+}
+const refreshLedger = () => loadLedger().catch(e=>console.warn('[so thu]',e));
+window.addEventListener('focus', refreshLedger);
+window.addEventListener('pageshow', e=>{ if(e.persisted) refreshLedger(); });
 let currentCreatedAt = null;
 let saveTimer = null;
 let isApplying = false;
@@ -932,6 +945,7 @@ function applyPayload(p) {
   onQRChange();
   drawForms(); render();
   isApplying = false;
+  if (!EXPORT_MODE) refreshLedger();
 }
 
 function saveLocal() {
@@ -1325,13 +1339,13 @@ function render() {
   syncQRNote();
   const sub=items.reduce((s,i)=>s+iSum(i),0);
   const dep=parseFloat(document.getElementById('f-deposit').value)||0;
-  const rem=sub-dep;
+  const pay=senSettle(sub,dep,curLedger()), rem=pay.rem;
   document.getElementById('s-total').textContent=fmtD(sub);
   document.getElementById('s-usd').textContent=sub>0?fmtUSD(sub):'';
-  const over=!isDepositMode() && !isOnBus() && dep>sub;   // khách trả dư: cho chọn hoàn lại
+  const over=!isDepositMode() && !isOnBus() && rem<0;   // khách trả dư: cho chọn hoàn lại
   document.getElementById('f-refund-wrap').style.display=over?'block':'none';
   document.getElementById('refund-amt').textContent=over?fmtD(-rem):'';
-  document.getElementById('s-remain').textContent=over?'Dư '+fmtD(-rem):dep>0?fmtD(rem):'—';
+  document.getElementById('s-remain').textContent=over?'Dư '+fmtD(-rem):pay.got>0?fmtD(rem):'—';
   buildHTML(document.getElementById('inv-export'), sub, dep, rem);
   if(curTab==='preview' || isDesk.matches) renderPreview();
   scheduleSync();
@@ -1355,6 +1369,10 @@ function vietqrDataURL(payload){
 
 // ── BUILD INVOICE HTML ──
 function buildHTML(target, sub, dep, rem) {
+  // khoản đã hoàn: số tiền, ngày, hình thức, lý do lấy từ sổ thu
+  const formDep=dep, L=curLedger(), pay=senSettle(sub,dep,L); dep=pay.got; rem=pay.rem;
+  const refundRows=L.refunds.map(x=>`<div class="inv-dep-row" style="color:#c0392b"><span>Đã hoàn lại khách</span><span style="font-weight:600;white-space:nowrap">${fmt(x.amount)} đ</span></div>
+      <div style="font-size:11.5px;color:#888;margin:-2px 0 6px;overflow-wrap:anywhere">${[x.on?fmtDate(x.on):'',`${esc(x.via)}`].filter(Boolean).join(' · ')}${x.why?`<div>Lý do: ${esc(x.why)}</div>`:''}</div>`).join('');
   const guest=document.getElementById('f-guest').value||'—';
   const ci=document.getElementById('f-checkin').value;
   const co=document.getElementById('f-checkout').value;
@@ -1412,6 +1430,7 @@ function buildHTML(target, sub, dep, rem) {
       <div class="inv-dep-row"><span>Tổng hóa đơn</span><span>${fmt(sub)} đ</span></div>
       <div class="inv-dep-rem"><span>Còn lại</span><span>${fmt(depRem)} đ${isBus?'':' · thanh toán khi nhận phòng'}</span></div>
     </div>`;
+    if (refundRows) depHtml=`<div class="inv-dep">${refundRows}</div>`;
   } else if (onBus) {
     totalHtml=`<div class="inv-total-box">
       <div class="inv-tot-lbl">Thanh toán trên xe</div>
@@ -1431,7 +1450,8 @@ function buildHTML(target, sub, dep, rem) {
     </div>`;
     depHtml=dep>0?`<div class="inv-dep">
       <div class="inv-dep-row"><span>Tổng cộng</span><span>${fmt(sub)} đ</span></div>
-      <div class="inv-dep-row"><span>Đã đặt cọc</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
+      <div class="inv-dep-row"><span>${dep>formDep?'Đã thanh toán':'Đã đặt cọc'}</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
+      ${refundRows}
       <div class="inv-dep-final"><span>${rem<0?(document.getElementById('f-refund').checked?'Hoàn lại cho khách':'Khách trả dư'):'Còn lại thanh toán'}</span><span>${fmt(Math.abs(rem))} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(Math.abs(rem))}</span></span></div>
     </div>`:'';
   }
@@ -1452,9 +1472,9 @@ function buildHTML(target, sub, dep, rem) {
   const qrChoice=document.getElementById('f-qr').value;
   const BANKS=Billing.BANKS;   // tài khoản nhận tiền: billing.js
   let qrHtml='';
-  if (qrChoice && qrChoice!=='none' && BANKS[qrChoice] && !onBus && (isDeposit || dep<=sub)) {   // khách trả dư thì không in QR thu tiền
+  if (qrChoice && qrChoice!=='none' && BANKS[qrChoice] && !onBus && (isDeposit || rem>0 || dep<=0)) {   // đã trả đủ hoặc trả dư thì không in QR thu tiền
     const b=BANKS[qrChoice];
-    const payAmt=Billing.qrAmount({invoice_type:invType, bus_mode:document.getElementById('f-bus-mode').value, subtotal:sub, deposit:dep, deposit_pct:depPct});
+    const payAmt=Billing.qrAmount({invoice_type:invType, bus_mode:document.getElementById('f-bus-mode').value, subtotal:sub, deposit:dep-pay.back, deposit_pct:depPct});
     const info=(document.getElementById('f-qr-note').value.trim())||defaultQRNote();
     // QR drawn locally: img.vietqr.io now serves an SVG that html2canvas cannot rasterize
     const qrSrc=vietqrDataURL(vietqrPayload(b.bin,b.acc,payAmt,info));
@@ -1653,6 +1673,7 @@ async function exportReady() {
     const rows=await sb('invoices?select=data,customer_id&id=eq.'+encodeURIComponent(id));
     if(!rows[0]) throw new Error('Không tìm thấy hóa đơn '+id);
     applyPayload(Object.assign({}, rows[0].data, {id}, rows[0].customer_id?{customer_id:rows[0].customer_id}:{}));
+    await loadLedger();
     await waitImages(document.getElementById('inv-export'));
     if(document.fonts&&document.fonts.ready) await document.fonts.ready;
     window.__INVOICE_READY=true;

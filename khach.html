@@ -522,7 +522,7 @@ function billCard(b,i,pays){
     </form>
     ${Number(b.paid)>0?`<form class="card" data-refundform="${i}" hidden style="margin:8px 0 0;border-color:var(--bad)">
       <b style="color:var(--bad)">↩ Hoàn lại tiền cho khách</b>
-      <p class="hint">Đang giữ của khách ${money(b.paid)}. Số tiền hoàn sẽ trừ vào phần đã thu.</p>
+      <p class="hint">Đang giữ của khách ${money(b.paid)}. Số tiền hoàn sẽ trừ vào phần đã thu.${b.kind==='invoice'?' Số tiền, ngày, hình thức và lý do sẽ <b>hiện trên hóa đơn gửi khách</b>.':''}</p>
       <div class="filters" style="margin:8px 0" role="group" aria-label="Chọn số tiền hoàn">
         ${over>0?`<button type="button" data-ramt="${over}">Hoàn phần dư ${money(over)}</button>`:''}<button type="button" data-rpct="100">Hoàn hết</button><button type="button" data-rpct="50">Hoàn 50%</button><button type="button" data-rpct="">Số khác</button></div>
       <div class="grid">
@@ -617,7 +617,7 @@ async function saveRefund(ev,b,held){
   let msg='Đã ghi hoàn '+money(amt);
   if(cancel) try{ await sb(table(b)+encodeURIComponent(b.ref),{method:'PATCH',prefer:'return=minimal',body:{cancelled_at:new Date().toISOString()}}); msg+=' và hủy hóa đơn'; }
     catch(err){ msg+=', nhưng chưa hủy được hóa đơn. Bấm Hủy để thử lại.'; }
-  toast(msg); loadProfile(cur.c.id);
+  toast(msg+(b.kind==='invoice'&&!cancel?' · bấm Mở hóa đơn để gửi khách':'')); loadProfile(cur.c.id);
 }
 // "Xoá" chỉ ẩn (deleted_at), giống hóa đơn: khôi phục được trong Supabase
 async function deleteCustomer(){

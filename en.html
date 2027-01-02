@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Sen's Invoice</title>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas-pro@1.6.7/dist/html2canvas-pro.min.js"></script>
-<script src="sb.js"></script>
+<script src="sb.js?v=20270102"></script>
 <script src="billing.js"></script>
 <script src="shell.js" defer></script>
 <style>
@@ -746,6 +746,19 @@ function toggleGroup(key) {
 const LS_DRAFT  = 'sens_draft_en_v1'+(SEN_CS==='sen'?'':'_'+SEN_CS);
 const LS_INV_ID = 'sens_inv_id_en_v1'+(SEN_CS==='sen'?'':'_'+SEN_CS);
 let currentInvoiceId = null;
+// khoản thu/hoàn đã ghi trong sổ thu của hóa đơn đang mở (chỉ đọc)
+let ledger = {id:null, got:0, refunds:[]};
+const curLedger = () => ledger.id===currentInvoiceId ? ledger : {got:0, refunds:[]};
+async function loadLedger() {
+  const id=currentInvoiceId; if(!id) return;
+  const l=await senLedger(id);
+  if (id!==currentInvoiceId || JSON.stringify(l)===JSON.stringify(ledger)) return;
+  ledger=l;
+  const was=isApplying; isApplying=true; render(); isApplying=was;   // vẽ lại, không lưu
+}
+const refreshLedger = () => loadLedger().catch(e=>console.warn('[so thu]',e));
+window.addEventListener('focus', refreshLedger);
+window.addEventListener('pageshow', e=>{ if(e.persisted) refreshLedger(); });
 let currentCreatedAt = null;
 let saveTimer = null;
 let isApplying = false;
@@ -822,6 +835,7 @@ function applyPayload(p) {
   document.getElementById('f-deposit-wrap').style.display=document.getElementById('f-inv-type').value==='deposit'?'none':'block';
   drawForms(); render();
   isApplying = false;
+  if (!EXPORT_MODE) refreshLedger();
 }
 
 function saveLocal() {
@@ -1098,13 +1112,13 @@ function fmtUSD(vnd){ return '~$'+(vnd/getRate()).toFixed(1); }
 function render() {
   const sub=items.reduce((s,i)=>s+iSum(i),0);
   const dep=parseFloat(document.getElementById('f-deposit').value)||0;
-  const rem=sub-dep;
+  const pay=senSettle(sub,dep,curLedger()), rem=pay.rem;
   document.getElementById('s-total').textContent=fmtD(sub);
   document.getElementById('s-usd').textContent=sub>0?fmtUSD(sub):'';
-  const over=document.getElementById('f-inv-type').value!=='deposit' && dep>sub;   // khách trả dư: cho chọn hoàn lại
+  const over=document.getElementById('f-inv-type').value!=='deposit' && rem<0;   // khách trả dư: cho chọn hoàn lại
   document.getElementById('f-refund-wrap').style.display=over?'block':'none';
   document.getElementById('refund-amt').textContent=over?fmtD(-rem):'';
-  document.getElementById('s-remain').textContent=over?'Over '+fmtD(-rem):dep>0?fmtD(rem):'—';
+  document.getElementById('s-remain').textContent=over?'Over '+fmtD(-rem):pay.got>0?fmtD(rem):'—';
   buildHTML(document.getElementById('inv-export'), sub, dep, rem);
   if(curTab==='preview' || isDesk.matches) renderPreview();
   scheduleSync();
@@ -1112,6 +1126,10 @@ function render() {
 
 // ── BUILD INVOICE HTML ──
 function buildHTML(target, sub, dep, rem) {
+  // khoản đã hoàn: số tiền, ngày, hình thức, lý do lấy từ sổ thu
+  const formDep=dep, L=curLedger(), pay=senSettle(sub,dep,L); dep=pay.got; rem=pay.rem;
+  const refundRows=L.refunds.map(x=>`<div class="inv-dep-row" style="color:#c0392b"><span>Refunded to guest</span><span style="font-weight:600;white-space:nowrap">${fmt(x.amount)} đ</span></div>
+      <div style="font-size:11.5px;color:#888;margin:-2px 0 6px;overflow-wrap:anywhere">${[x.on?fmtDate(x.on):'',`${esc(({'Chuyển khoản':'Bank transfer','Tiền mặt':'Cash'})[x.via]||x.via)}`].filter(Boolean).join(' · ')}${x.why?`<div>Reason: ${esc(x.why)}</div>`:''}</div>`).join('');
   const guest=document.getElementById('f-guest').value||'—';
   const ci=document.getElementById('f-checkin').value;
   const co=document.getElementById('f-checkout').value;
@@ -1162,6 +1180,7 @@ function buildHTML(target, sub, dep, rem) {
       <div class="inv-dep-row"><span>Invoice Total</span><span>${fmt(sub)} đ</span></div>
       <div class="inv-dep-rem"><span>Balance</span><span>${fmt(depRem)} đ · due at check-in</span></div>
     </div>`;
+    if (refundRows) depHtml=`<div class="inv-dep">${refundRows}</div>`;
   } else {
     totalHtml=`<div class="inv-total-box">
       <div class="inv-tot-lbl">Total</div>
@@ -1172,7 +1191,8 @@ function buildHTML(target, sub, dep, rem) {
     </div>`;
     depHtml=dep>0?`<div class="inv-dep">
       <div class="inv-dep-row"><span>Subtotal</span><span>${fmt(sub)} đ</span></div>
-      <div class="inv-dep-row"><span>Deposit paid</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
+      <div class="inv-dep-row"><span>${dep>formDep?'Paid':'Deposit paid'}</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
+      ${refundRows}
       <div class="inv-dep-final"><span>${rem<0?(document.getElementById('f-refund').checked?'Refund to guest':'Overpaid'):'Balance due'}</span><span>${fmt(Math.abs(rem))} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(Math.abs(rem))}</span></span></div>
     </div>`:'';
   }
@@ -1346,6 +1366,7 @@ async function exportReady() {
     const imgs=[...document.querySelectorAll('#inv-export img')];
     await Promise.all(imgs.map(img=>img.complete?0:new Promise(r=>{img.onload=img.onerror=r;})));
     if(document.fonts&&document.fonts.ready) await document.fonts.ready;
+    await loadLedger();
     window.__INVOICE_READY=true;
   } catch(e) { window.__INVOICE_ERROR=e.message||String(e); }
 }
