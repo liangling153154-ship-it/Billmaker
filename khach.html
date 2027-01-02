@@ -502,10 +502,11 @@ function wireChecklist(){
 }
 function billCard(b,i,pays){
   const ps=pays.filter(p=>(b.kind==='combo'?p.combo_code:p.invoice_id)===b.ref);
+  const over=b.state!=='cancelled'&&Number(b.total)>0?Math.max(0,Math.round(Number(b.paid)-Number(b.total))):0;   // khách trả dư
   return `<div class="card">
     <div class="row" style="justify-content:space-between"><b>${esc(billName(b))}</b>${chip(b.state)}</div>
     <div class="hint">${b.kind==='combo'?'Đi':'Nhận phòng'} ${esc(fmtD(b.start_date))||'—'} · ${esc(b.guest||'')}</div>
-    <div class="money"><div>Tổng<b>${money(b.total)}</b></div><div>Đã thu<b>${money(b.paid)}</b></div><div>Còn lại<b>${money(b.remaining)}</b></div></div>
+    <div class="money"><div>Tổng<b>${money(b.total)}</b></div><div>Đã thu<b>${money(b.paid)}</b></div><div>${b.state!=='cancelled'&&b.remaining<0?'Cần hoàn khách':'Còn lại'}<b>${money(b.state!=='cancelled'?Math.abs(b.remaining):b.remaining)}</b></div></div>
     ${(()=>{ const d=Number((cur.deps||{})[b.kind+':'+b.ref])||0;
       return d>0&&Number(b.paid)<=0&&!ps.some(p=>p.amount>0)&&b.state!=='cancelled'?`<p class="hint" style="margin:6px 0 0">Hóa đơn ghi khách đã cọc <b>${money(d)}</b> nhưng chưa ghi thu. <button type="button" class="btn ghost small" data-act="paydep" data-i="${i}" data-amt="${d}">Ghi cọc ${money(d)}</button></p>`:''; })()}
     ${ps.map(p=>`<div class="pay"><span${p.amount<0?' style="color:var(--bad)"':''}>${esc(fmtD(p.paid_on))} · ${p.amount<0?'↩ Hoàn lại khách ':''}${money(Math.abs(p.amount))}${p.account?' · '+esc(p.account):''}${p.note?' · '+esc(p.note):''}</span>
@@ -523,7 +524,7 @@ function billCard(b,i,pays){
       <b style="color:var(--bad)">↩ Hoàn lại tiền cho khách</b>
       <p class="hint">Đang giữ của khách ${money(b.paid)}. Số tiền hoàn sẽ trừ vào phần đã thu.</p>
       <div class="filters" style="margin:8px 0" role="group" aria-label="Chọn số tiền hoàn">
-        <button type="button" data-rpct="100">Hoàn hết</button><button type="button" data-rpct="50">Hoàn 50%</button><button type="button" data-rpct="">Số khác</button></div>
+        ${over>0?`<button type="button" data-ramt="${over}">Hoàn phần dư ${money(over)}</button>`:''}<button type="button" data-rpct="100">Hoàn hết</button><button type="button" data-rpct="50">Hoàn 50%</button><button type="button" data-rpct="">Số khác</button></div>
       <div class="grid">
         <label>Số tiền hoàn<input name="amount" inputmode="numeric" autocomplete="off"></label>
         <label>Ngày hoàn<input name="paid_on" type="date" value="${today()}"></label>
@@ -590,11 +591,12 @@ async function savePay(ev,b){
 // ── hoàn lại tiền cho khách: ghi vào payments số âm, không quá số đang giữ ──
 function openRefund(f,b){
   f.hidden=!f.hidden; if(f.hidden) return;
-  const held=Math.round(Number(b.paid)||0), btns=f.querySelectorAll('[data-rpct]');
+  const held=Math.round(Number(b.paid)||0), btns=f.querySelectorAll('[data-rpct],[data-ramt]'), other=f.querySelector('[data-rpct=""]');
   const mark=x=>btns.forEach(y=>y.setAttribute('aria-pressed',y===x));
-  btns.forEach(x=>x.onclick=()=>{ mark(x); f.amount.value=x.dataset.rpct?money(Math.round(held*x.dataset.rpct/100)).replace(' đ',''):'';
-    f.querySelector('[data-payerr]').textContent=''; if(!x.dataset.rpct) f.amount.focus(); });
-  f.amount.oninput=()=>mark(btns[2]);
+  btns.forEach(x=>x.onclick=()=>{ mark(x); const v=x.dataset.ramt?Number(x.dataset.ramt):x.dataset.rpct?Math.round(held*x.dataset.rpct/100):0; f.amount.value=v?money(v).replace(' đ',''):'';
+    f.querySelector('[data-payerr]').textContent=''; if(!v) f.amount.focus(); });
+  f.amount.oninput=()=>mark(other);
+  const extra=f.querySelector('[data-ramt]'); if(extra) extra.click();   // trả dư: điền sẵn phần dư
   f.querySelector('[data-rclose]').onclick=()=>{ f.hidden=true; };
   f.onsubmit=ev=>saveRefund(ev,b,held);
   f.scrollIntoView({block:'nearest'});

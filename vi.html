@@ -522,6 +522,10 @@ input:focus, select:focus, textarea:focus { border-color: #a9541f; }
       <div class="field" id="f-deposit-wrap"><label>Tiền cọc đã nhận (VNĐ)</label>
         <input type="number" id="f-deposit" placeholder="0" min="0" inputmode="numeric" oninput="render()">
         <div id="dep-hint" style="display:none;font-size:11px;color:var(--gold);margin-top:4px;font-style:italic">💡 Tự điền từ hóa đơn cọc trước đó · có thể sửa</div></div>
+      <div class="field" id="f-refund-wrap" style="display:none">
+        <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid #c0392b;border-radius:8px;font-size:14px;color:#c0392b;font-weight:600;cursor:pointer;text-transform:none;letter-spacing:0">
+          <input type="checkbox" id="f-refund" onchange="render()" style="-webkit-appearance:auto;appearance:auto;width:20px;height:20px;flex:none;margin:0;padding:0;accent-color:#c0392b"> <span>↩ Hoàn lại tiền cho khách <span id="refund-amt"></span></span></label>
+        <div style="font-size:11px;color:var(--gold);margin-top:4px;font-style:italic">💡 Chỉ in lên hóa đơn. Khi đã trả tiền, bấm “Hoàn lại tiền” trong hồ sơ khách để ghi sổ.</div></div>
       <div class="field"><label>QR thanh toán</label>
         <select id="f-qr" onchange="onQRChange()" style="width:100%;padding:10px 12px;border:1.5px solid #e0d8cc;border-radius:8px;font-size:14px;font-family:'DM Sans',sans-serif;color:var(--text);background:#fafaf8">
           <option value="none">Không hiện QR</option>
@@ -886,6 +890,7 @@ function collectPayload(status='draft') {
     rate:     getRate(),
     subtotal: sub,
     balance:  sub-dep,
+    refund_over: document.getElementById('f-refund').checked||undefined,
     invoice_type: invType,
     deposit_pct: isDepositMode()?depPct:0,
     bus_mode: invType==='bus'?document.getElementById('f-bus-mode').value:undefined,
@@ -906,6 +911,7 @@ function applyPayload(p) {
   document.getElementById('f-checkin').value  = S(p.checkin);
   document.getElementById('f-checkout').value = S(p.checkout);
   document.getElementById('f-deposit').value  = p.deposit||'';
+  document.getElementById('f-refund').checked = !!p.refund_over;
   document.getElementById('f-note').value     = S(p.note);
   document.getElementById('f-qr').value       = S(p.qr_account)||'none';
   document.getElementById('f-inv-type').value = S(p.invoice_type)||'full';
@@ -1040,7 +1046,7 @@ function clearCurrentDraft() {
   document.getElementById('f-bus-mode').value='pay';
   document.getElementById('f-dep-pct').value='50';
   syncTypeUI();
-  loadedDepositPaid=0;
+  loadedDepositPaid=0; document.getElementById('f-refund').checked=false;
   const h=document.getElementById('dep-hint'); if(h) h.style.display='none';
   items.push({id:++idc, n:'Phòng (OTA)', q:1, u:'phòng', p:0, disc:0, note:''});
   drawForms(); render();
@@ -1322,7 +1328,10 @@ function render() {
   const rem=sub-dep;
   document.getElementById('s-total').textContent=fmtD(sub);
   document.getElementById('s-usd').textContent=sub>0?fmtUSD(sub):'';
-  document.getElementById('s-remain').textContent=dep>0?fmtD(rem):'—';
+  const over=!isDepositMode() && !isOnBus() && dep>sub;   // khách trả dư: cho chọn hoàn lại
+  document.getElementById('f-refund-wrap').style.display=over?'block':'none';
+  document.getElementById('refund-amt').textContent=over?fmtD(-rem):'';
+  document.getElementById('s-remain').textContent=over?'Dư '+fmtD(-rem):dep>0?fmtD(rem):'—';
   buildHTML(document.getElementById('inv-export'), sub, dep, rem);
   if(curTab==='preview' || isDesk.matches) renderPreview();
   scheduleSync();
@@ -1423,7 +1432,7 @@ function buildHTML(target, sub, dep, rem) {
     depHtml=dep>0?`<div class="inv-dep">
       <div class="inv-dep-row"><span>Tổng cộng</span><span>${fmt(sub)} đ</span></div>
       <div class="inv-dep-row"><span>Đã đặt cọc</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
-      <div class="inv-dep-final"><span>Còn lại thanh toán</span><span>${fmt(rem)} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(rem)}</span></span></div>
+      <div class="inv-dep-final"><span>${rem<0?(document.getElementById('f-refund').checked?'Hoàn lại cho khách':'Khách trả dư'):'Còn lại thanh toán'}</span><span>${fmt(Math.abs(rem))} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(Math.abs(rem))}</span></span></div>
     </div>`:'';
   }
 
@@ -1443,7 +1452,7 @@ function buildHTML(target, sub, dep, rem) {
   const qrChoice=document.getElementById('f-qr').value;
   const BANKS=Billing.BANKS;   // tài khoản nhận tiền: billing.js
   let qrHtml='';
-  if (qrChoice && qrChoice!=='none' && BANKS[qrChoice] && !onBus) {
+  if (qrChoice && qrChoice!=='none' && BANKS[qrChoice] && !onBus && (isDeposit || dep<=sub)) {   // khách trả dư thì không in QR thu tiền
     const b=BANKS[qrChoice];
     const payAmt=Billing.qrAmount({invoice_type:invType, bus_mode:document.getElementById('f-bus-mode').value, subtotal:sub, deposit:dep, deposit_pct:depPct});
     const info=(document.getElementById('f-qr-note').value.trim())||defaultQRNote();
@@ -1604,7 +1613,7 @@ function blankForm(){
   document.getElementById('f-bus-mode').value='pay';
   document.getElementById('f-dep-pct').value='50';
   syncTypeUI();
-  loadedDepositPaid=0;
+  loadedDepositPaid=0; document.getElementById('f-refund').checked=false;
   const h=document.getElementById('dep-hint'); if(h) h.style.display='none';
   items.push({id:++idc, n:'Phòng (OTA)', q:1, u:'phòng', p:0, disc:0, note:''});
   drawForms();render();

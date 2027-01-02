@@ -454,6 +454,10 @@ input:focus, select:focus, textarea:focus {
       <div class="field" id="f-deposit-wrap"><label>Deposit Received (VND)</label>
         <input type="number" id="f-deposit" placeholder="0" min="0" inputmode="numeric" oninput="render()">
         <div id="dep-hint" style="display:none;font-size:11px;color:var(--gold);margin-top:4px;font-style:italic">💡 Auto-filled from earlier deposit invoice · editable</div></div>
+      <div class="field" id="f-refund-wrap" style="display:none">
+        <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid #c0392b;border-radius:8px;font-size:14px;color:#c0392b;font-weight:600;cursor:pointer;text-transform:none;letter-spacing:0">
+          <input type="checkbox" id="f-refund" onchange="render()" style="-webkit-appearance:auto;appearance:auto;width:20px;height:20px;flex:none;margin:0;padding:0;accent-color:#c0392b"> <span>↩ Refund to guest <span id="refund-amt"></span></span></label>
+        <div style="font-size:11px;color:var(--gold);margin-top:4px;font-style:italic">💡 Printed on the invoice only. Once paid back, record it in the guest profile (Hoàn lại tiền).</div></div>
       <div class="field"><label>Notes (optional)</label>
         <textarea id="f-note" rows="2" placeholder="Bus ticket included..." oninput="render()" style="resize:none;font-size:13px"></textarea></div>
     </div>
@@ -784,6 +788,7 @@ function collectPayload(status='draft') {
     rate:     getRate(),
     subtotal: sub,
     balance:  sub-dep,
+    refund_over: document.getElementById('f-refund').checked||undefined,
     invoice_type: invType,
     deposit_pct: invType==='deposit'?depPct:0,
     customer_id: currentCustomerId||undefined,
@@ -802,6 +807,7 @@ function applyPayload(p) {
   document.getElementById('f-checkin').value  = S(p.checkin);
   document.getElementById('f-checkout').value = S(p.checkout);
   document.getElementById('f-deposit').value  = p.deposit||'';
+  document.getElementById('f-refund').checked = !!p.refund_over;
   document.getElementById('f-note').value     = S(p.note);
   document.getElementById('f-inv-type').value = S(p.invoice_type)||'full';
   document.getElementById('f-dep-pct').value  = p.deposit_pct>0?p.deposit_pct:50;
@@ -928,7 +934,7 @@ function clearCurrentDraft() {
   document.getElementById('f-dep-pct').value='50';
   document.getElementById('f-pct-wrap').style.display='none';
   document.getElementById('f-deposit-wrap').style.display='block';
-  loadedDepositPaid=0;
+  loadedDepositPaid=0; document.getElementById('f-refund').checked=false;
   const h=document.getElementById('dep-hint'); if(h) h.style.display='none';
   drawForms(); render();
   switchTab('form');
@@ -1095,7 +1101,10 @@ function render() {
   const rem=sub-dep;
   document.getElementById('s-total').textContent=fmtD(sub);
   document.getElementById('s-usd').textContent=sub>0?fmtUSD(sub):'';
-  document.getElementById('s-remain').textContent=dep>0?fmtD(rem):'—';
+  const over=document.getElementById('f-inv-type').value!=='deposit' && dep>sub;   // khách trả dư: cho chọn hoàn lại
+  document.getElementById('f-refund-wrap').style.display=over?'block':'none';
+  document.getElementById('refund-amt').textContent=over?fmtD(-rem):'';
+  document.getElementById('s-remain').textContent=over?'Over '+fmtD(-rem):dep>0?fmtD(rem):'—';
   buildHTML(document.getElementById('inv-export'), sub, dep, rem);
   if(curTab==='preview' || isDesk.matches) renderPreview();
   scheduleSync();
@@ -1164,7 +1173,7 @@ function buildHTML(target, sub, dep, rem) {
     depHtml=dep>0?`<div class="inv-dep">
       <div class="inv-dep-row"><span>Subtotal</span><span>${fmt(sub)} đ</span></div>
       <div class="inv-dep-row"><span>Deposit paid</span><span style="color:#27ae60">− ${fmt(dep)} đ</span></div>
-      <div class="inv-dep-final"><span>Balance due</span><span>${fmt(rem)} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(rem)}</span></span></div>
+      <div class="inv-dep-final"><span>${rem<0?(document.getElementById('f-refund').checked?'Refund to guest':'Overpaid'):'Balance due'}</span><span>${fmt(Math.abs(rem))} đ <span style="font-size:11px;font-weight:400;color:#aaa">${fmtUSD(Math.abs(rem))}</span></span></div>
     </div>`:'';
   }
 
@@ -1295,7 +1304,7 @@ function blankForm(){
   document.getElementById('f-dep-pct').value='50';
   document.getElementById('f-pct-wrap').style.display='none';
   document.getElementById('f-deposit-wrap').style.display='block';
-  loadedDepositPaid=0;
+  loadedDepositPaid=0; document.getElementById('f-refund').checked=false;
   const h2=document.getElementById('dep-hint'); if(h2) h2.style.display='none';
   drawForms();render();
 }
